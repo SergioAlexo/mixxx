@@ -142,6 +142,19 @@ associated with each key.</string>
     </item>
 
     <item row="7" column="0" colspan="2">
+     <widget class="QCheckBox" name="checkboxHighlightCompatibleKeys">
+      <property name="toolTip">
+       <string>Highlight the keys of all tracks in the library that can be mixed
+harmonically with the playing track: the same key, one step on the
+Camelot wheel in either direction, and the relative major or minor key.</string>
+      </property>
+      <property name="text">
+       <string>Highlight keys that match the playing track</string>
+      </property>
+     </widget>
+    </item>
+
+    <item row="8" column="0" colspan="2">
      <spacer>
       <property name="orientation">
        <enum>Qt::Vertical</enum>
@@ -167,6 +180,8 @@ associated with each key.</string>
   <tabstop>comboBoxJumpDefaultColor</tabstop>
   <tabstop>pushButtonReplaceCueColor</tabstop>
   <tabstop>checkboxKeyColorsEnabled</tabstop>
+  <tabstop>comboBoxKeyColors</tabstop>
+  <tabstop>checkboxHighlightCompatibleKeys</tabstop>
  </tabstops>
  <resources/>
  <connections/>

@@ -4,6 +4,7 @@
 #include <QStyle>
 #include <QTableView>
 
+#include "library/playingkeymonitor.h"
 #include "library/trackmodel.h"
 #include "moc_keydelegate.cpp"
 
@@ -20,7 +21,19 @@ constexpr double kStandardTuningLowHz = kStandardTuningHz - kTuningToleranceHz;
 constexpr double kStandardTuningHighHz = kStandardTuningHz + kTuningToleranceHz;
 constexpr double k432LowHz = k432Hz - kTuningToleranceHz;
 constexpr double k432HighHz = k432Hz + kTuningToleranceHz;
+const QColor kCompatibleKeyColor(27, 128, 64); // Green
+const QColor kCompatibleKeyTextColor(Qt::white);
 } // namespace
+
+KeyDelegate::KeyDelegate(QTableView* pTableView)
+        : TableItemDelegate(pTableView) {
+    if (const auto* pMonitor = PlayingKeyMonitor::instance()) {
+        connect(pMonitor,
+                &PlayingKeyMonitor::changed,
+                pTableView->viewport(),
+                qOverload<>(&QWidget::update));
+    }
+}
 
 void KeyDelegate::paintItem(
         QPainter* painter,
@@ -67,6 +80,12 @@ void KeyDelegate::paintItem(
         }
     }
 
+    const bool compatible = index.data(TrackModel::kCompatibleKeyRole).toBool();
+    if (compatible) {
+        painter->fillRect(option.rect.adjusted(leftMargin > 0 ? leftMargin - 2 : 0, 1, -1, -1),
+                kCompatibleKeyColor);
+    }
+
     // Determine which tuning symbol to show (if any)
     QString tuningSymbol;
     QColor symbolColor;
@@ -98,7 +117,9 @@ void KeyDelegate::paintItem(
     // Set the palette colors manually and select the appropriate one.
     QStyleOptionViewItem opt = option;
     setTextColor(opt, index);
-    if (opt.state & QStyle::State_Selected) {
+    if (compatible) {
+        painter->setPen(kCompatibleKeyTextColor);
+    } else if (opt.state & QStyle::State_Selected) {
         painter->setPen(QPen(opt.palette.highlightedText().color()));
     } else {
         painter->setPen(QPen(opt.palette.text().color()));

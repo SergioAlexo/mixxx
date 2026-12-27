@@ -10,6 +10,7 @@
 #include "library/coverartcache.h"
 #include "library/dao/trackschema.h"
 #include "library/dateformatbroadcaster.h"
+#include "library/playingkeymonitor.h"
 #include "library/starrating.h"
 #include "library/tabledelegates/bpmdelegate.h"
 #include "library/tabledelegates/checkboxdelegate.h"
@@ -520,6 +521,19 @@ QVariant BaseTrackTableModel::data(
                     ColumnCache::COLUMN_LIBRARYTABLE_TUNING_FREQUENCY);
         }
         return QVariant();
+    }
+
+    if (role == kCompatibleKeyRole) {
+        const auto* pMonitor = PlayingKeyMonitor::instance();
+        if (!pMonitor || mapColumn(index.column()) != ColumnCache::COLUMN_LIBRARYTABLE_KEY) {
+            return false;
+        }
+        const QVariant keyId = rawSiblingValue(
+                index, ColumnCache::COLUMN_LIBRARYTABLE_KEY_ID);
+        const auto key = KeyUtils::keyFromNumericValue(keyId.toInt());
+        return pMonitor->isCompatible(key != mixxx::track::io::key::INVALID
+                        ? key
+                        : KeyUtils::guessKeyFromText(rawValue(index).toString()));
     }
 
     // Only retrieve a value for supported roles

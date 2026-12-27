@@ -1541,6 +1541,7 @@ add_library(
   src/library/parsercsv.cpp
   src/library/parserm3u.cpp
   src/library/parserpls.cpp
+  src/library/playingkeymonitor.cpp
   src/library/playlisttablemodel.cpp
   src/library/proxytrackmodel.cpp
   src/library/recording/dlgrecording.cpp
@@ -3146,6 +3147,7 @@ if(BUILD_TESTING)
     src/test/playcountertest.cpp
     src/test/playermanagertest.cpp
     src/test/playlistdaotest.cpp
+    src/test/playingkeymonitor_test.cpp
     src/test/playlisttest.cpp
     src/test/portmidicontroller_test.cpp
     src/test/portmidienumeratortest.cpp

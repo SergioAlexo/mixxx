@@ -20,6 +20,8 @@ class TrackModel {
     static constexpr int kDataExportRole = Qt::UserRole + 2;
     // This role provides the tuning frequency in Hz
     static constexpr int kTuningFrequencyRole = Qt::UserRole + 3;
+    // This role tells whether the key matches the currently playing track
+    static constexpr int kCompatibleKeyRole = Qt::UserRole + 4;
 
     TrackModel(const QSqlDatabase& db,
             const char* settingsNamespace)

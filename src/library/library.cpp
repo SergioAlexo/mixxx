@@ -20,6 +20,7 @@
 #include "library/librarycontrol.h"
 #include "library/libraryfeature.h"
 #include "library/mixxxlibraryfeature.h"
+#include "library/playingkeymonitor.h"
 #include "library/recording/recordingfeature.h"
 #include "library/rekordbox/rekordboxfeature.h"
 #include "library/rhythmbox/rhythmboxfeature.h"
@@ -34,6 +35,7 @@
 #include "library/traktor/traktorfeature.h"
 #include "mixer/playermanager.h"
 #include "moc_library.cpp"
+#include "preferences/colorpalettesettings.h"
 #include "util/assert.h"
 #include "util/logger.h"
 #include "util/sandbox.h"
@@ -78,6 +80,8 @@ Library::Library(
     qRegisterMetaType<LibraryRemovalType>("LibraryRemovalType");
 
     DateFormatChangedBroadcaster::createInstance();
+    PlayingKeyMonitor::createInstance(
+            ColorPaletteSettings(m_pConfig).getCompatibleKeysHighlighted());
 
     connect(m_pTrackCollectionManager,
             &TrackCollectionManager::libraryScanFinished,
@@ -273,6 +277,7 @@ Library::Library(
 }
 
 Library::~Library() {
+    PlayingKeyMonitor::destroy();
     DateFormatChangedBroadcaster::destroy();
 }
 
