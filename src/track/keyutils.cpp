@@ -840,3 +840,18 @@ QVariant KeyUtils::keyFromKeyTextAndIdFields(
 QString KeyUtils::keyFromKeyTextAndIdValues(const QString& keyText, const ChromaticKey& keyId) {
     return keyId == mixxx::track::io::key::INVALID ? keyText : KeyUtils::keyToString(keyId);
 }
+
+// static
+bool KeyUtils::isCamelotCompatible(
+        mixxx::track::io::key::ChromaticKey key1,
+        mixxx::track::io::key::ChromaticKey key2) {
+    if (!ChromaticKey_IsValid(key1) || key1 == mixxx::track::io::key::INVALID ||
+            !ChromaticKey_IsValid(key2) || key2 == mixxx::track::io::key::INVALID) {
+        return false;
+    }
+    const int steps = std::abs(keyToOpenKeyNumber(key1) - keyToOpenKeyNumber(key2));
+    if (steps == 0) {
+        return true;
+    }
+    return (steps == 1 || steps == 11) && keyIsMajor(key1) == keyIsMajor(key2);
+}

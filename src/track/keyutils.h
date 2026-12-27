@@ -95,6 +95,13 @@ class KeyUtils {
     static QList<mixxx::track::io::key::ChromaticKey> getCompatibleKeys(
         mixxx::track::io::key::ChromaticKey key);
 
+    /// Whether both keys are the same or direct neighbors on the Camelot wheel:
+    /// one step in either direction, or the relative major/minor key.
+    /// This is stricter than getCompatibleKeys().
+    static bool isCamelotCompatible(
+            mixxx::track::io::key::ChromaticKey key1,
+            mixxx::track::io::key::ChromaticKey key2);
+
     static mixxx::track::io::key::ChromaticKey guessKeyFromText(const QString& text);
 
     static mixxx::track::io::key::ChromaticKey calculateGlobalKey(

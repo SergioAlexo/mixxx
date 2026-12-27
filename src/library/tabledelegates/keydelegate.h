@@ -11,9 +11,7 @@ class QStyleOptionViewItem;
 class KeyDelegate : public TableItemDelegate {
     Q_OBJECT
   public:
-    explicit KeyDelegate(QTableView* pTableView)
-            : TableItemDelegate(pTableView) {
-    }
+    explicit KeyDelegate(QTableView* pTableView);
 
     void paintItem(
             QPainter* painter,

@@ -7,6 +7,7 @@
 #include "dialog/dlgreplacecuecolor.h"
 #include "library/basetracktablemodel.h"
 #include "library/library.h"
+#include "library/playingkeymonitor.h"
 #include "library/trackcollection.h"
 #include "moc_dlgprefcolors.cpp"
 #include "preferences/colorpaletteeditor.h"
@@ -101,6 +102,8 @@ void DlgPrefColors::slotUpdate() {
     checkboxKeyColorsEnabled->setChecked(
             m_pConfig->getValue(kKeyColorsEnabledConfigKey,
                     BaseTrackTableModel::kKeyColorsEnabledDefault));
+    checkboxHighlightCompatibleKeys->setChecked(
+            m_colorPaletteSettings.getCompatibleKeysHighlighted());
     for (const auto& palette : std::as_const(mixxx::PredefinedColorPalettes::kPalettes)) {
         QString paletteName = palette.getName();
         QString translatedName = QCoreApplication::translate(
@@ -228,6 +231,7 @@ void DlgPrefColors::slotResetToDefaults() {
     comboBoxLoopDefaultColor->setCurrentIndex(
             mixxx::PredefinedColorPalettes::kDefaultHotcueColorPalette.size() - 1);
     checkboxKeyColorsEnabled->setChecked(BaseTrackTableModel::kKeyColorsEnabledDefault);
+    checkboxHighlightCompatibleKeys->setChecked(PlayingKeyMonitor::kEnabledDefault);
     updateKeyColorsCombobox();
     comboBoxJumpDefaultColor->setCurrentIndex(
             mixxx::PredefinedColorPalettes::kDefaultTrackColorPalette.size() - 2);
@@ -300,6 +304,11 @@ void DlgPrefColors::slotApply() {
     }
 
     m_pConfig->setValue(kKeyColorsEnabledConfigKey, checkboxKeyColorsEnabled->checkState());
+    const bool highlightCompatibleKeys = checkboxHighlightCompatibleKeys->isChecked();
+    m_colorPaletteSettings.setCompatibleKeysHighlighted(highlightCompatibleKeys);
+    if (auto* pMonitor = PlayingKeyMonitor::instance()) {
+        pMonitor->setEnabled(highlightCompatibleKeys);
+    }
     int jumpColorIndex = comboBoxJumpDefaultColor->currentIndex();
 
     if (jumpColorIndex > 0) {

@@ -30,6 +30,11 @@ class ColorPaletteSettings {
     QSet<QString> getColorPaletteNames() const;
 
     DEFINE_PREFERENCE_HELPERS(KeyColorsEnabled, bool, "[Config]", "key_colors_enabled", true);
+    DEFINE_PREFERENCE_HELPERS(CompatibleKeysHighlighted,
+            bool,
+            "[Config]",
+            "highlight_compatible_keys",
+            true);
 
   private:
     UserSettingsPointer m_pConfig;
