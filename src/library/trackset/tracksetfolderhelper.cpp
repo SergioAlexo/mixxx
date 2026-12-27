@@ -19,7 +19,6 @@
 
 namespace {
 
-const QString kUrlScheme = QStringLiteral("mixxx");
 const QString kFolderKind = QStringLiteral("folder");
 const QString kTrackSetKind = QStringLiteral("trackset");
 
@@ -150,14 +149,14 @@ TrackSetFolderId TrackSetFolderHelper::destinationFromIndex(const QModelIndex& i
 
 QUrl TrackSetFolderHelper::createUrl(const QString& kind, int id) const {
     return QUrl(QStringLiteral("%1://%2/%3/%4")
-                    .arg(kUrlScheme,
+                    .arg(kTrackSetUrlScheme,
                             kind,
                             QString::number(static_cast<int>(m_type)),
                             QString::number(id)));
 }
 
 int TrackSetFolderHelper::idFromUrl(const QUrl& url, const QString& kind) const {
-    if (url.scheme() != kUrlScheme || url.host() != kind) {
+    if (url.scheme() != kTrackSetUrlScheme || url.host() != kind) {
         return -1;
     }
     const QStringList path = url.path().split(QChar('/'), Qt::SkipEmptyParts);
@@ -431,20 +430,67 @@ void TrackSetFolderHelper::deleteFolder(TrackSetFolderId folderId) {
     if (!folder) {
         return;
     }
+    const QString title = tr("Confirm Deletion");
+    const QString name = folder->name.toHtmlEscaped();
+    const auto contents = storage().contents(m_type, folderId);
+    if (contents.lockedTrackSets > 0) {
+        QMessageBox::warning(nullptr,
+                title,
+                tr("Folder <b>%1</b> can't be deleted, because %2 of the items "
+                   "inside of it are locked.<br>Unlock or move them first.")
+                        .arg(name, QString::number(contents.lockedTrackSets)));
+        return;
+    }
+    QString question = tr("Do you really want to delete folder <b>%1</b>?").arg(name);
+    if (!contents.trackSetIds.isEmpty() || !contents.subfolderIds.isEmpty()) {
+        const QString details = m_type == TrackSetType::Playlist
+                ? tr("Everything inside of it is deleted, too: "
+                     "%1 playlist(s) and %2 subfolder(s).")
+                : tr("Everything inside of it is deleted, too: "
+                     "%1 crate(s) and %2 subfolder(s).");
+        question += QStringLiteral("<br><br>") +
+                details.arg(QString::number(contents.trackSetIds.size()),
+                        QString::number(contents.subfolderIds.size())) +
+                QStringLiteral("<br>") +
+                tr("The tracks remain in your library. "
+                   "This operation can not be undone!");
+    }
     const auto button = QMessageBox::question(nullptr,
-            tr("Confirm Deletion"),
-            tr("Do you really want to delete folder <b>%1</b>?<br>"
-               "Its contents are kept and move up one level.")
-                    .arg(folder->name.toHtmlEscaped()),
+            title,
+            question,
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No);
     if (button != QMessageBox::Yes) {
         return;
     }
-    if (storage().deleteFolder(m_type, folderId) != TrackSetFolderStorage::Result::Ok) {
+
+    auto* pTrackCollection = m_pLibrary->trackCollectionManager()->internalCollection();
+    bool success = true;
+    m_deletingFolder = true;
+    for (const int trackSetId : contents.trackSetIds) {
+        if (m_type == TrackSetType::Playlist) {
+            pTrackCollection->getPlaylistDAO().deletePlaylist(trackSetId);
+        } else {
+            success &= pTrackCollection->deleteCrate(CrateId(QVariant(trackSetId)));
+        }
+    }
+    {
+        // Delete subfolders before their parents. Items that could not be
+        // deleted for whatever reason move up and are not lost.
+        const QSignalBlocker blocker(&storage());
+        QList<TrackSetFolderId> folderIds = contents.subfolderIds;
+        folderIds.prepend(folderId);
+        for (auto it = folderIds.crbegin(); it != folderIds.crend(); ++it) {
+            success &= storage().deleteFolder(m_type, *it) ==
+                    TrackSetFolderStorage::Result::Ok;
+        }
+    }
+    m_deletingFolder = false;
+    emit storage().foldersChanged(m_type);
+    if (!success) {
         QMessageBox::warning(nullptr,
-                tr("Confirm Deletion"),
-                tr("The folder could not be deleted."));
+                title,
+                tr("The folder could not be deleted completely."));
     }
 }
 

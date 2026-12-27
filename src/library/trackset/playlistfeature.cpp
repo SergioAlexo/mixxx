@@ -528,6 +528,9 @@ void PlaylistFeature::decorateChild(gsl::strict_not_null<TreeItem*> item, int pl
 
 void PlaylistFeature::slotPlaylistTableChanged(int playlistId) {
     // qDebug() << "PlaylistFeature::slotPlaylistTableChanged() playlistId:" << playlistId;
+    if (m_folderHelper.isDeletingFolder()) {
+        return;
+    }
     enum PlaylistDAO::HiddenType type = m_playlistDao.getHiddenType(playlistId);
     if (type != PlaylistDAO::PLHT_NOT_HIDDEN &&  // not a regular playlist
             type != PlaylistDAO::PLHT_UNKNOWN) { // not a deleted playlist

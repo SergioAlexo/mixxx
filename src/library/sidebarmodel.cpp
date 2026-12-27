@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "library/libraryfeature.h"
+#include "library/trackset/tracksetfolder.h"
 #include "library/treeitem.h"
 #include "moc_sidebarmodel.cpp"
 #include "util/assert.h"
@@ -485,6 +486,12 @@ QList<QUrl> SidebarModel::movableUrls(const QModelIndexList& indexes) const {
     return urls;
 }
 
+// static
+bool SidebarModel::containsMovableUrls(const QMimeData* pMimeData) {
+    const QList<QUrl> urls = pMimeData->urls();
+    return !urls.isEmpty() && urls.first().scheme() == kTrackSetUrlScheme;
+}
+
 QMimeData* SidebarModel::mimeData(const QModelIndexList& indexes) const {
     const QList<QUrl> urls = movableUrls(indexes);
     if (urls.isEmpty()) {
@@ -520,6 +527,11 @@ bool SidebarModel::hasTrackTable(const QModelIndex& index) const {
         return m_sFeatures[index.row()]->hasTrackTable();
     }
     return false;
+}
+
+// static
+bool SidebarModel::isTrackSetFolder(const QModelIndex& index) {
+    return index.data(DataRole).metaType() == QMetaType::fromType<TrackSetFolderId>();
 }
 
 bool SidebarModel::dragMoveAccept(const QModelIndex& index, const QList<QUrl>& urls) const {

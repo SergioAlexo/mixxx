@@ -364,6 +364,37 @@ TrackSetFolderStorage::Result TrackSetFolderStorage::deleteFolder(
     return Result::Ok;
 }
 
+TrackSetFolderStorage::Contents TrackSetFolderStorage::contents(
+        TrackSetType type, TrackSetFolderId folderId) const {
+    Contents result;
+    QSet<TrackSetFolderId> folderIds = {folderId};
+    const auto allFolders = folders(type);
+    for (const auto& folder : allFolders) {
+        // Parents precede their children
+        if (folderIds.contains(folder.parentId)) {
+            folderIds.insert(folder.id);
+            result.subfolderIds.append(folder.id);
+        }
+    }
+    FwdSqlQuery query(m_database,
+            QStringLiteral("SELECT id,folder_id,locked FROM %1 "
+                           "WHERE folder_id IS NOT NULL")
+                    .arg(trackSetTable(type).name));
+    if (query.execPrepared()) {
+        while (query.next()) {
+            if (!folderIds.contains(
+                        TrackSetFolderId(query.fieldValue(DbFieldIndex(1))))) {
+                continue;
+            }
+            result.trackSetIds.append(query.fieldValue(DbFieldIndex(0)).toInt());
+            if (query.fieldValue(DbFieldIndex(2)).toBool()) {
+                ++result.lockedTrackSets;
+            }
+        }
+    }
+    return result;
+}
+
 QHash<int, TrackSetFolderId> TrackSetFolderStorage::foldersOfTrackSets(
         TrackSetType type) const {
     QHash<int, TrackSetFolderId> result;

@@ -1,6 +1,7 @@
 #include "widget/wlibrarysidebar.h"
 
 #include <QHeaderView>
+#include <QPainter>
 #include <QScrollBar>
 #include <QUrl>
 #include <QtDebug>
@@ -74,6 +75,7 @@ void WLibrarySidebar::dragEnterEvent(QDragEnterEvent* pEvent) {
 void WLibrarySidebar::dragLeaveEvent(QDragLeaveEvent* pEvent) {
     // qDebug() << "WLibrarySidebar::dragLeaveEvent";
     toggleDragHoverPropertyAndUpdateStyle(false);
+    resetHoverIndexAndDragMoveResult();
 
     QTreeView::dragLeaveEvent(pEvent);
 }
@@ -81,21 +83,29 @@ void WLibrarySidebar::dragLeaveEvent(QDragLeaveEvent* pEvent) {
 /// Drag move event, happens when a dragged item hovers over the track sources view...
 void WLibrarySidebar::dragMoveEvent(QDragMoveEvent* pEvent) {
     // qDebug() << "WLibrarySidebar::dragMoveEvent" << pEvent->mimeData()->formats();
-    toggleDragHoverPropertyAndUpdateStyle(true);
-
     const QPoint pos = pEvent->position().toPoint();
     const QModelIndex index = indexAt(pos);
-    if (m_hoverIndex == index) {
+    m_draggingSidebarItem = SidebarModel::containsMovableUrls(pEvent->mimeData());
+    // Tracks are always dropped onto an item
+    DropPosition dropPosition;
+    dropPosition.destination = index;
+    if (m_draggingSidebarItem) {
+        dropPosition = dropPositionAt(pos);
+    }
+    // Either highlight the item or show a line
+    toggleDragHoverPropertyAndUpdateStyle(!dropPosition.lineItem.isValid());
+
+    if (m_hoverIndex == index && m_dropPosition == dropPosition) {
         m_lastDragMoveAccepted ? pEvent->acceptProposedAction() : pEvent->ignore();
         return;
     }
 
     m_hoverIndex = index;
-    m_draggingSidebarItem = pEvent->source() == this;
+    setDropPosition(DropPosition());
 
-    if (m_hoverExpandDelay >= 0) {
+    m_expandTimer.stop();
+    if (m_hoverExpandDelay >= 0 && !dropPosition.lineItem.isValid()) {
         // Timeout of < 0 disables auto-expand
-        m_expandTimer.stop();
         m_expandTimer.start(m_hoverExpandDelay, this);
     }
 
@@ -115,12 +125,94 @@ void WLibrarySidebar::dragMoveEvent(QDragMoveEvent* pEvent) {
         pEvent->ignore();
         return;
     }
-    if (pSidebarModel->dragMoveAccept(index, urls)) {
+    if (pSidebarModel->dragMoveAccept(dropPosition.destination, urls)) {
         m_lastDragMoveAccepted = true;
+        setDropPosition(dropPosition);
         pEvent->acceptProposedAction();
     } else {
         m_lastDragMoveAccepted = false;
+        // Remember the position, but don't show a line
+        dropPosition.lineItem = QPersistentModelIndex();
+        setDropPosition(dropPosition);
         pEvent->ignore();
+    }
+}
+
+WLibrarySidebar::DropPosition WLibrarySidebar::dropPositionAt(const QPoint& pos) const {
+    DropPosition result;
+    const QModelIndex index = indexAt(pos);
+    result.destination = index;
+    const auto isMovable = [](const QModelIndex& idx) {
+        return idx.isValid() && idx.flags().testFlag(Qt::ItemIsDragEnabled);
+    };
+    if (!isMovable(index)) {
+        return result;
+    }
+    const QRect rect = visualRect(index);
+    const int offset = pos.y() - rect.top();
+    // Items can be dropped into folders, but only next to other items
+    const bool isFolder = SidebarModel::isTrackSetFolder(index);
+    const int edge = isFolder ? rect.height() / 4 : rect.height() / 2;
+    if (offset < edge) {
+        result.destination = index.parent();
+        result.lineItem = index;
+        result.levelItem = index;
+    } else if (!isFolder || offset >= rect.height() - edge) {
+        result.lineItem = index;
+        result.lineBelow = true;
+        if (isExpanded(index) && model()->hasChildren(index)) {
+            // Between the folder and its first item
+            result.levelItem = model()->index(0, 0, index);
+            return result;
+        }
+        // Below the last item of a folder the horizontal position selects
+        // the level, i.e. move left to drop next to the folder
+        QModelIndex levelIndex = index;
+        while (isMovable(levelIndex.parent()) &&
+                levelIndex.row() == model()->rowCount(levelIndex.parent()) - 1 &&
+                pos.x() < visualRect(levelIndex).left()) {
+            levelIndex = levelIndex.parent();
+        }
+        result.levelItem = levelIndex;
+        result.destination = levelIndex.parent();
+    }
+    return result;
+}
+
+void WLibrarySidebar::setDropPosition(const DropPosition& dropPosition) {
+    if (m_dropPosition != dropPosition) {
+        m_dropPosition = dropPosition;
+        viewport()->update();
+    }
+}
+
+void WLibrarySidebar::paintEvent(QPaintEvent* pEvent) {
+    QTreeView::paintEvent(pEvent);
+    if (!m_dropPosition.lineItem.isValid() || !m_dropPosition.levelItem.isValid()) {
+        return;
+    }
+    const QRect rect = visualRect(m_dropPosition.lineItem);
+    if (rect.isEmpty()) {
+        return;
+    }
+    constexpr int kLineWidth = 2;
+    const int left = visualRect(m_dropPosition.levelItem).left();
+    const int top = m_dropPosition.lineBelow ? rect.bottom() + 1 : rect.top();
+    QPainter painter(viewport());
+    painter.fillRect(QRect(left,
+                             qBound(0,
+                                     top - kLineWidth / 2,
+                                     viewport()->height() - kLineWidth),
+                             viewport()->width() - left,
+                             kLineWidth),
+            palette().color(QPalette::Text));
+}
+
+void WLibrarySidebar::scrollContentsBy(int dx, int dy) {
+    QTreeView::scrollContentsBy(dx, dy);
+    if (m_dropPosition.lineItem.isValid()) {
+        // Don't leave parts of the line behind
+        viewport()->update();
     }
 }
 
@@ -143,6 +235,7 @@ void WLibrarySidebar::timerEvent(QTimerEvent* pEvent) {
 void WLibrarySidebar::dropEvent(QDropEvent* pEvent) {
     // qDebug() << "WLibrarySidebar::dropEvent";
     resetHoverIndexAndDragMoveResult();
+    m_expandTimer.stop();
     toggleDragHoverPropertyAndUpdateStyle(false);
 
     if (!pEvent->mimeData()->hasUrls()) {
@@ -159,7 +252,9 @@ void WLibrarySidebar::dropEvent(QDropEvent* pEvent) {
         return;
     }
     const QPoint pos = pEvent->position().toPoint();
-    const QModelIndex destIndex = indexAt(pos);
+    const QModelIndex destIndex = SidebarModel::containsMovableUrls(pEvent->mimeData())
+            ? QModelIndex(dropPositionAt(pos).destination)
+            : indexAt(pos);
     // pEvent->source() will return NULL if something is dropped from
     // a different application
     const QList<QUrl> urls = pEvent->mimeData()->urls();
@@ -185,6 +280,7 @@ void WLibrarySidebar::toggleDragHoverPropertyAndUpdateStyle(bool enabled) {
 void WLibrarySidebar::resetHoverIndexAndDragMoveResult() {
     m_hoverIndex = QModelIndex();
     m_lastDragMoveAccepted = false;
+    setDropPosition(DropPosition());
 }
 
 void WLibrarySidebar::renameSelectedItem() {

@@ -2,10 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QInputDialog>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QSignalSpy>
 #include <QSqlQuery>
@@ -418,6 +420,25 @@ class TrackSetFolderSidebarTest : public MixxxDbTest, SoundSourceProviderRegistr
         timer.start(1);
         triggerMenuAction(path, actionText);
     }
+    /// Removes a folder with the context menu and returns the displayed text
+    QString removeFolder(const QStringList& path, QMessageBox::StandardButton button) {
+        QString text;
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* pBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (pBox) {
+                timer.stop();
+                text = pBox->text();
+                ASSERT_NE(nullptr, pBox->button(button));
+                pBox->button(button)->click();
+            }
+        });
+        timer.start(1);
+        triggerMenuAction(path, "Remove");
+        return text;
+    }
+    void testDropPosition(TrackSetType type, const QString& root);
+    void testRemoveFolder(TrackSetType type, const QString& root);
     void testMultiSelection(TrackSetType type, const QString& root);
 
     /// Runs the same checks for both features
@@ -598,6 +619,177 @@ void TrackSetFolderSidebarTest::testMultiSelection(
     EXPECT_TRUE(find({root, "item51"}).isValid());
     EXPECT_TRUE(find({root, "item10"}).isValid());
     EXPECT_TRUE(find({root, "b"}).isValid());
+}
+
+void TrackSetFolderSidebarTest::testRemoveFolder(TrackSetType type, const QString& root) {
+    auto& folders = collection().trackSetFolders();
+    auto& playlists = collection().getPlaylistDAO();
+    TrackSetFolderId a;
+    TrackSetFolderId b;
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, TrackSetFolderId(), "a", &a));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, a, "b", &b));
+    const auto create = [&](const QString& name, TrackSetFolderId folderId) {
+        if (type == TrackSetType::Playlist) {
+            return playlists.createPlaylist(name, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
+        }
+        Crate crate;
+        crate.setName(name);
+        crate.setFolderId(folderId);
+        CrateId crateId;
+        EXPECT_TRUE(collection().insertCrate(crate, &crateId));
+        return crateId.toVariant().toInt();
+    };
+    const auto setLocked = [&](int id, bool locked) {
+        if (type == TrackSetType::Playlist) {
+            playlists.setPlaylistLocked(id, locked);
+            return;
+        }
+        Crate crate;
+        ASSERT_TRUE(collection().crates().readCrateById(CrateId(QVariant(id)), &crate));
+        crate.setLocked(locked);
+        ASSERT_TRUE(collection().updateCrate(crate));
+    };
+    create("item1", a);
+    create("item2", a);
+    const int nested = create("nested", b);
+    create("outside", TrackSetFolderId());
+    m_pSidebar->resize(300, 400);
+    m_pSidebar->show();
+    m_pSidebar->expand(find({root}));
+    m_pSidebar->expand(find({root, "a"}));
+    click({root, "a", "item1"});
+
+    // Locked items prevent the deletion, also in subfolders
+    setLocked(nested, true);
+    EXPECT_TRUE(removeFolder({root, "a"}, QMessageBox::Ok).contains("locked"));
+    EXPECT_TRUE(find({root, "a", "b", "nested"}).isValid());
+    EXPECT_TRUE(find({root, "a", "item1"}).isValid());
+    setLocked(nested, false);
+
+    const QString text = removeFolder({root, "a"}, QMessageBox::No);
+    EXPECT_TRUE(text.contains("3 ")) << qPrintable(text);
+    EXPECT_TRUE(text.contains("1 subfolder")) << qPrintable(text);
+    EXPECT_TRUE(find({root, "a", "b", "nested"}).isValid());
+
+    removeFolder({root, "a"}, QMessageBox::Yes);
+    EXPECT_EQ(1, model()->rowCount(find({root})));
+    EXPECT_TRUE(find({root, "outside"}).isValid());
+    EXPECT_TRUE(folders.folders(type).isEmpty());
+    EXPECT_TRUE(folders.foldersOfTrackSets(type).isEmpty());
+    // The selected item has been deleted
+    EXPECT_EQ(find({root}), m_pSidebar->currentIndex());
+}
+
+void TrackSetFolderSidebarTest::testDropPosition(TrackSetType type, const QString& root) {
+    auto& folders = collection().trackSetFolders();
+    TrackSetFolderId a;
+    TrackSetFolderId b;
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, TrackSetFolderId(), "a", &a));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, a, "b", &b));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, b, "c"));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, TrackSetFolderId(), "z"));
+    m_pSidebar->resize(300, 600);
+    m_pSidebar->show();
+    m_pSidebar->expand(find({root}));
+    m_pSidebar->expand(find({root, "a"}));
+    m_pSidebar->expand(find({root, "a", "b"}));
+
+    enum class Edge { Top,
+        Middle,
+        Bottom };
+    // Drags to the given item, at the horizontal position of another item
+    const auto pointAt = [&](const QStringList& path, Edge edge, const QStringList& level) {
+        const QRect rect = m_pSidebar->visualRect(find(path));
+        const int y = edge == Edge::Top ? rect.top()
+                : edge == Edge::Bottom  ? rect.bottom()
+                                        : rect.center().y();
+        return QPoint(m_pSidebar->visualRect(find(level)).left() + 1, y);
+    };
+    const auto positionAt = [&](const QStringList& path, Edge edge, const QStringList& level) {
+        return m_pSidebar->dropPositionAt(pointAt(path, edge, level));
+    };
+    const QStringList pathA = {root, "a"};
+    const QStringList pathB = {root, "a", "b"};
+    const QStringList patch = {root, "a", "b", "c"};
+    const QStringList pathZ = {root, "z"};
+
+    // Onto a folder
+    auto position = positionAt(pathB, Edge::Middle, pathB);
+    EXPECT_EQ(find(pathB), position.destination);
+    EXPECT_FALSE(position.lineItem.isValid());
+    // Next to folders
+    position = positionAt(pathA, Edge::Top, pathA);
+    EXPECT_EQ(find({root}), position.destination);
+    EXPECT_EQ(find(pathA), position.lineItem);
+    EXPECT_FALSE(position.lineBelow);
+    position = positionAt(pathZ, Edge::Bottom, pathZ);
+    EXPECT_EQ(find({root}), position.destination);
+    EXPECT_TRUE(position.lineBelow);
+    // Below an expanded folder is above its first item
+    position = positionAt(pathA, Edge::Bottom, pathA);
+    EXPECT_EQ(find(pathA), position.destination);
+    EXPECT_EQ(find(pathB), position.levelItem);
+    // The level below the last item depends on the horizontal position
+    EXPECT_EQ(find(pathB), positionAt(patch, Edge::Bottom, patch).destination);
+    EXPECT_EQ(find(pathA), positionAt(patch, Edge::Bottom, pathB).destination);
+    EXPECT_EQ(find({root}), positionAt(patch, Edge::Bottom, pathA).destination);
+    // Only onto the root
+    position = positionAt({root}, Edge::Bottom, {root});
+    EXPECT_EQ(find({root}), position.destination);
+    EXPECT_FALSE(position.lineItem.isValid());
+
+    // The line is painted only while dragging
+    const std::unique_ptr<QMimeData> pMimeData(model()->mimeData({find(patch)}));
+    const QImage before = m_pSidebar->viewport()->grab().toImage();
+    QDragMoveEvent moveEvent(pointAt(pathZ, Edge::Top, pathZ),
+            Qt::CopyAction,
+            pMimeData.get(),
+            Qt::LeftButton,
+            Qt::NoModifier);
+    m_pSidebar->dragMoveEvent(&moveEvent);
+    EXPECT_TRUE(moveEvent.isAccepted());
+    const QImage during = m_pSidebar->viewport()->grab().toImage();
+    EXPECT_NE(before, during);
+    const QString imagePath = qEnvironmentVariable("SIDEBAR_IMAGE");
+    if (!imagePath.isEmpty()) {
+        during.save(imagePath);
+    }
+    // A folder can't be dropped next to its own contents
+    const std::unique_ptr<QMimeData> pParentMimeData(model()->mimeData({find(pathA)}));
+    QDragMoveEvent invalidMoveEvent(pointAt(patch, Edge::Top, patch),
+            Qt::CopyAction,
+            pParentMimeData.get(),
+            Qt::LeftButton,
+            Qt::NoModifier);
+    m_pSidebar->dragMoveEvent(&invalidMoveEvent);
+    EXPECT_FALSE(invalidMoveEvent.isAccepted());
+    EXPECT_EQ(before, m_pSidebar->viewport()->grab().toImage());
+    QDragLeaveEvent leaveEvent;
+    m_pSidebar->dragLeaveEvent(&leaveEvent);
+
+    // Move the innermost folder out to the top level
+    const QModelIndex destination =
+            positionAt(pathZ, Edge::Top, pathZ).destination;
+    EXPECT_TRUE(model()->dropAccept(destination, pMimeData->urls(), m_pSidebar.get()));
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(find({root, "c"}).isValid());
+    EXPECT_FALSE(find(patch).isValid());
+}
+
+TEST_F(TrackSetFolderSidebarTest, DropPositionPlaylists) {
+    testDropPosition(TrackSetType::Playlist, "Playlists");
+}
+
+TEST_F(TrackSetFolderSidebarTest, DropPositionCrates) {
+    testDropPosition(TrackSetType::Crate, "Crates");
+}
+
+TEST_F(TrackSetFolderSidebarTest, RemoveFolderWithPlaylists) {
+    testRemoveFolder(TrackSetType::Playlist, "Playlists");
+}
+
+TEST_F(TrackSetFolderSidebarTest, RemoveFolderWithCrates) {
+    testRemoveFolder(TrackSetType::Crate, "Crates");
 }
 
 TEST_F(TrackSetFolderSidebarTest, MultiSelectionPlaylists) {
