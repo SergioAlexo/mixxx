@@ -43,6 +43,7 @@ WaveformWidgetRenderer::WaveformWidgetRenderer(const QString& group)
           m_visualPlayPosition(nullptr),
           m_totalVSamples(0),
           m_gain(1.0),
+          m_replayGain(1.0),
           m_trackSamples(0.0),
           m_scaleFactor(1.0),
           m_playMarkerPosition(s_defaultPlayMarkerPosition),
@@ -92,6 +93,7 @@ bool WaveformWidgetRenderer::init() {
     m_audioSamplePerPixel = 1.0;
     m_totalVSamples = 0;
     m_gain = 1.0;
+    m_replayGain = 1.0;
     m_trackSamples = 0.0;
 
     for (int type = ::WaveformRendererAbstract::Play;
@@ -112,6 +114,8 @@ bool WaveformWidgetRenderer::init() {
                 m_group, QStringLiteral("rate_ratio"));
         m_pGainControlObject = std::make_unique<ControlProxy>(
                 m_group, QStringLiteral("total_gain"));
+        m_pReplayGainControlObject = std::make_unique<ControlProxy>(
+                m_group, QStringLiteral("total_replaygain"));
         m_pTrackSamplesControlObject = std::make_unique<ControlProxy>(
                 m_group, QStringLiteral("track_samples"));
 
@@ -119,6 +123,7 @@ bool WaveformWidgetRenderer::init() {
     } else {
         m_pRateRatioCO.reset();
         m_pGainControlObject.reset();
+        m_pReplayGainControlObject.reset();
         m_pTrackSamplesControlObject.reset();
     }
 
@@ -172,6 +177,7 @@ void WaveformWidgetRenderer::onPreRender() {
     // Fetch parameters before rendering in order to display all sub-renderers with the same values
     double rateRatio = m_pRateRatioCO ? m_pRateRatioCO->get() : 1.0;
     m_gain = m_pGainControlObject ? m_pGainControlObject->get() : 1.0;
+    m_replayGain = m_pReplayGainControlObject ? m_pReplayGainControlObject->get() : 1.0;
 
     // Compute visual sample to pixel ratio
     // Allow waveform to spread one visual sample across a hundred pixels

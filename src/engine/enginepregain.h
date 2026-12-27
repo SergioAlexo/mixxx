@@ -35,6 +35,8 @@ class EnginePregain : public EngineObject {
     CSAMPLE_GAIN m_fPrevGain;
     ControlAudioTaperPot* m_pPotmeterPregain;
     ControlObject* m_pTotalGain;
+    // The part of total_gain that is caused by ReplayGain, without pregain
+    ControlObject* m_pTotalReplayGain;
     ControlObject* m_pCOReplayGain;
     ControlObject* m_pPassthroughEnabled;
     static ControlPotmeter* s_pReplayGainBoost;

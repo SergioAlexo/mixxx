@@ -144,6 +144,10 @@ class WaveformWidgetRenderer {
     double getGain() const {
         return m_gain;
     }
+    /// The gain without the Gain knob (pregain)
+    double getReplayGain() const {
+        return m_replayGain;
+    }
     double getTrackSamples() const {
         return m_trackSamples;
     }
@@ -256,8 +260,10 @@ class WaveformWidgetRenderer {
     int m_totalVSamples;
     std::unique_ptr<ControlProxy> m_pRateRatioCO;
     std::unique_ptr<ControlProxy> m_pGainControlObject;
+    std::unique_ptr<ControlProxy> m_pReplayGainControlObject;
     std::unique_ptr<ControlProxy> m_pTrackSamplesControlObject;
     double m_gain;
+    double m_replayGain;
     double m_trackSamples;
     double m_scaleFactor;
     double m_playMarkerPosition;   // 0.0 - left, 0.5 - center, 1.0 - right

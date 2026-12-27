@@ -436,12 +436,11 @@ Category {
                 Layout.fillWidth: true
 
                 WaveformSettingParameter {
-                    label: "Visualize EQ gain"
+                    label: "Visualize EQ and gain"
                 }
                 RatioChoice {
                     id: visualizeEqGainInput
 
-                    enabled: waveformTypeInput.currentIndex !== 0
                     options: ["on", "off"]
 
                     onSelectedChanged: root.markDirty()

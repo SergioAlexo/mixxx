@@ -70,8 +70,9 @@ class WaveformWidgetAbstractHandle {
             return m_supportedOption;
         }
 #endif
-        // The other backends only implement IgnoreEqGain, and Simple has no per-band gains
+        // The other backends only implement IgnoreEqGain
         switch (m_type) {
+        case WaveformWidgetType::Simple:
         case WaveformWidgetType::Filtered:
         case WaveformWidgetType::HSV:
         case WaveformWidgetType::RGB:
@@ -432,7 +433,8 @@ class WaveformWidgetFactory : public QObject,
     WaveformWidgetAbstract* createRGBWaveformWidget(WWaveformViewer* viewer,
             WaveformRendererSignalBase::Options option);
     WaveformWidgetAbstract* createStackedWaveformWidget(WWaveformViewer* viewer);
-    WaveformWidgetAbstract* createSimpleWaveformWidget(WWaveformViewer* viewer);
+    WaveformWidgetAbstract* createSimpleWaveformWidget(WWaveformViewer* viewer,
+            WaveformRendererSignalBase::Options options);
     WaveformWidgetAbstract* createVSyncTestWaveformWidget(WWaveformViewer* viewer);
 
     //Debug

@@ -314,7 +314,7 @@ QmlWaveformRendererFactory::Renderer QmlWaveformRendererStem::create(
         WaveformWidgetRenderer* waveformWidget,
         mixxx::qml::WaveformRendererSignalBaseOptions options) const {
     auto pRenderer = std::make_unique<allshader::WaveformRendererStem>(
-            waveformWidget, m_position);
+            waveformWidget, m_position, options);
 
     pRenderer->setAllChannelVisualGain(m_gainAll);
     pRenderer->setOpacity(static_cast<float>(m_opacity));

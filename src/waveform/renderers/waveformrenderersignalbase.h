@@ -18,7 +18,8 @@ class WaveformRendererSignalBase : public QObject, public WaveformRendererAbstra
         None = 0b0,
         SplitStereoSignal = 0b1,
         HighDetail = 0b10,
-        // Don't visualize the EQ knobs and kill switches. Supported by all backends.
+        // Don't visualize the EQ knobs, kill switches and the Gain knob.
+        // Supported by all backends.
         IgnoreEqGain = 0b100,
         AllOptionsCombined = SplitStereoSignal | HighDetail | IgnoreEqGain,
     };

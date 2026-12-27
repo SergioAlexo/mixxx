@@ -11,13 +11,15 @@
 #include "waveform/renderers/waveformrendermark.h"
 #include "waveform/renderers/waveformrendermarkrange.h"
 
-SimpleSignalWaveformWidget::SimpleSignalWaveformWidget(const QString& group, QWidget* parent)
+SimpleSignalWaveformWidget::SimpleSignalWaveformWidget(const QString& group,
+        QWidget* parent,
+        WaveformRendererSignalBase::Options options)
         : NonGLWaveformWidgetAbstract(group, parent) {
     addRenderer<WaveformRenderBackground>();
     addRenderer<WaveformRendererEndOfTrack>();
     addRenderer<WaveformRendererPreroll>();
     addRenderer<WaveformRenderMarkRange>();
-    addRenderer<WaveformRendererSimpleSignal>();
+    addRenderer<WaveformRendererSimpleSignal>(options);
     addRenderer<WaveformRenderBeat>();
     addRenderer<WaveformRenderMark>();
 

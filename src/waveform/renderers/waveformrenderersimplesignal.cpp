@@ -6,8 +6,8 @@
 #include "waveformwidgetrenderer.h"
 
 WaveformRendererSimpleSignal::WaveformRendererSimpleSignal(
-        WaveformWidgetRenderer* waveformWidgetRenderer)
-        : WaveformRendererSignalBase(waveformWidgetRenderer, {}) {
+        WaveformWidgetRenderer* waveformWidgetRenderer, Options options)
+        : WaveformRendererSignalBase(waveformWidgetRenderer, options) {
 }
 
 WaveformRendererSimpleSignal::~WaveformRendererSimpleSignal() {

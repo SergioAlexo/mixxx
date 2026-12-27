@@ -33,6 +33,7 @@ EnginePregain::EnginePregain(const QString& group)
     //Replay Gain things
     m_pCOReplayGain = new ControlObject(ConfigKey(group, "replaygain"));
     m_pTotalGain = new ControlObject(ConfigKey(group, "total_gain"));
+    m_pTotalReplayGain = new ControlObject(ConfigKey(group, "total_replaygain"));
     m_pPassthroughEnabled = ControlObject::getControl(ConfigKey(group, "passthrough"));
 
     if (s_pReplayGainBoost == nullptr) {
@@ -46,6 +47,7 @@ EnginePregain::~EnginePregain() {
     delete m_pPotmeterPregain;
     delete m_pCOReplayGain;
     delete m_pTotalGain;
+    delete m_pTotalReplayGain;
 
     delete s_pEnableReplayGain;
     s_pEnableReplayGain = nullptr;
@@ -115,10 +117,12 @@ void EnginePregain::process(CSAMPLE* pInOut, const std::size_t bufferSize) {
     // Clamp gain to within [0, 10.0] to prevent insane gains. This can happen
     // (some corrupt files get really high replay gain values).
     // 10 allows a maximum replay Gain Boost * calculated replay gain of ~2
+    fReplayGainCorrection = math_clamp(fReplayGainCorrection, 0.0f, 10.0f);
     auto totalGain = static_cast<CSAMPLE_GAIN>(m_pPotmeterPregain->get()) *
-            math_clamp(fReplayGainCorrection, 0.0f, 10.0f);
+            fReplayGainCorrection;
 
     m_pTotalGain->set(totalGain);
+    m_pTotalReplayGain->set(fReplayGainCorrection);
 
     // Vinylsoundemu:
     // Apply Gain change depending on the speed.

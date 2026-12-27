@@ -89,8 +89,11 @@ Select from different types of displays for the waveform, which differ primarily
 
      <item row="3" column="1" colspan="4">
       <widget class="QCheckBox" name="visualizeEqGainCheckBox">
+       <property name="toolTip">
+        <string>Change the waveform when using the EQ knobs, the EQ kill switches or the Gain knob. ReplayGain is always visualized.</string>
+       </property>
        <property name="text">
-        <string>Visualize EQ gain</string>
+        <string>Visualize EQ and gain</string>
        </property>
       </widget>
      </item>

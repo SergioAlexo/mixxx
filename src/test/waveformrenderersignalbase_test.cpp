@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include "control/controlobject.h"
+#include "control/controlproxy.h"
+#include "engine/enginepregain.h"
 #include "test/mixxxtest.h"
 #include "waveform/renderers/waveformwidgetrenderer.h"
 
@@ -66,6 +68,39 @@ TEST_F(WaveformRendererSignalBaseTest, IgnoreEqGain) {
     m_eqEnabled.set(0.0);
     expectGains(WaveformRendererSignalBase::Option::None, 1.0f, 1.0f, 1.0f);
     expectGains(WaveformRendererSignalBase::Option::IgnoreEqGain, 1.0f, 1.0f, 1.0f);
+}
+
+TEST_F(WaveformRendererSignalBaseTest, IgnorePregain) {
+    ControlObject passthrough(ConfigKey(kGroup, QStringLiteral("passthrough")));
+    ControlObject rateRatio(ConfigKey(kGroup, QStringLiteral("rate_ratio")));
+    ControlObject trackSamples(ConfigKey(kGroup, QStringLiteral("track_samples")));
+    rateRatio.set(1.0);
+    trackSamples.set(1000.0);
+    EnginePregain enginePregain(kGroup);
+    ControlObject::set(ConfigKey("[ReplayGain]", "ReplayGainEnabled"), 1.0);
+    ControlObject::set(ConfigKey("[ReplayGain]", "ReplayGainBoost"), 1.0);
+    ControlObject::set(ConfigKey(kGroup, "replaygain"), 0.5);
+
+    WaveformWidgetRenderer waveformWidgetRenderer(kGroup);
+    ASSERT_TRUE(waveformWidgetRenderer.init());
+    TestSignalRenderer renderer(
+            &waveformWidgetRenderer, WaveformRendererSignalBase::Option::None);
+    TestSignalRenderer ignoringRenderer(
+            &waveformWidgetRenderer, WaveformRendererSignalBase::Option::IgnoreEqGain);
+
+    // Also with the knob turned down completely
+    for (const double pregain : {1.0, 2.0, 0.0}) {
+        ControlObject::set(ConfigKey(kGroup, "pregain"), pregain);
+        CSAMPLE buffer[2] = {};
+        enginePregain.process(buffer, 2);
+        waveformWidgetRenderer.onPreRender();
+        float gain = -1;
+        renderer.getGains(&gain, nullptr, nullptr, nullptr);
+        EXPECT_FLOAT_EQ(static_cast<float>(0.5 * pregain), gain);
+        // Only ReplayGain
+        ignoringRenderer.getGains(&gain, nullptr, nullptr, nullptr);
+        EXPECT_FLOAT_EQ(0.5f, gain);
+    }
 }
 
 } // namespace

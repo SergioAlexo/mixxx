@@ -6,7 +6,7 @@
 class WaveformRendererSimpleSignal : public WaveformRendererSignalBase {
   public:
     explicit WaveformRendererSimpleSignal(
-            WaveformWidgetRenderer* waveformWidget);
+            WaveformWidgetRenderer* waveformWidget, Options options = Option::None);
     virtual ~WaveformRendererSimpleSignal();
 
     virtual void onSetup(const QDomNode& node);
