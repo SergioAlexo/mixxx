@@ -1,5 +1,7 @@
 #include "library/trackcollection.h"
 
+#include <algorithm>
+
 #include "library/basetrackcache.h"
 #include "library/trackset/crate/crate.h"
 #include "moc_trackcollection.cpp"
@@ -62,6 +64,7 @@ void TrackCollection::repairDatabase(const QSqlDatabase& database) {
     DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
 
     kLogger.info() << "Repairing database";
+    m_trackSetFolders.repairDatabase(database);
     m_crates.repairDatabase(database);
     m_directoryDao.repairDatabase(database);
 }
@@ -79,6 +82,7 @@ void TrackCollection::connectDatabase(const QSqlDatabase& database) {
     m_analysisDao.initialize(database);
     m_libraryHashDao.initialize(database);
     m_crates.connectDatabase(database);
+    m_trackSetFolders.connectDatabase(database);
 }
 
 void TrackCollection::disconnectDatabase() {
@@ -88,6 +92,7 @@ void TrackCollection::disconnectDatabase() {
     m_database = QSqlDatabase();
     m_trackDao.finish();
     m_crates.disconnectDatabase();
+    m_trackSetFolders.disconnectDatabase();
 }
 
 void TrackCollection::connectTrackSource(QSharedPointer<BaseTrackCache> pTrackSource) {
@@ -442,6 +447,22 @@ bool TrackCollection::purgeAllTracks(
         trackIds.append(trackRef.getId());
     }
     return purgeTracks(trackIds);
+}
+
+QList<QPair<int, QString>> TrackCollection::getPlaylistPaths() const {
+    auto playlists = m_playlistDao.getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN);
+    const auto folderIds = m_trackSetFolders.foldersOfTrackSets(TrackSetType::Playlist);
+    const TrackSetFolderPaths paths = m_trackSetFolders.paths(TrackSetType::Playlist);
+    std::stable_sort(playlists.begin(),
+            playlists.end(),
+            [&](const auto& lhs, const auto& rhs) {
+                return paths.sortOrder(folderIds.value(lhs.first)) <
+                        paths.sortOrder(folderIds.value(rhs.first));
+            });
+    for (auto& [id, name] : playlists) {
+        name = paths.fullName(folderIds.value(id), name);
+    }
+    return playlists;
 }
 
 bool TrackCollection::insertCrate(

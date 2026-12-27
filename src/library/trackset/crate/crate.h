@@ -1,6 +1,7 @@
 #pragma once
 
 #include "library/trackset/crate/crateid.h"
+#include "library/trackset/tracksetfolder.h"
 #include "util/db/dbnamedentity.h"
 
 class Crate : public DbNamedEntity<CrateId> {
@@ -11,6 +12,13 @@ class Crate : public DbNamedEntity<CrateId> {
               m_autoDjSource(false) {
     }
     ~Crate() override = default;
+
+    TrackSetFolderId getFolderId() const {
+        return m_folderId;
+    }
+    void setFolderId(TrackSetFolderId folderId) {
+        m_folderId = folderId;
+    }
 
     bool isLocked() const {
         return m_locked;
@@ -27,6 +35,7 @@ class Crate : public DbNamedEntity<CrateId> {
     }
 
   private:
+    TrackSetFolderId m_folderId;
     bool m_locked;
     bool m_autoDjSource;
 };

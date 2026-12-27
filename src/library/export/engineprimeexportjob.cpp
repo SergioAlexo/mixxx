@@ -480,8 +480,7 @@ void EnginePrimeExportJob::loadIds(const QSet<CrateId>& crateIds, const QSet<int
 
         // Just export all playlists.
         m_playlistIdsAndNames = m_pTrackCollectionManager->internalCollection()
-                                        ->getPlaylistDAO()
-                                        .getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN);
+                                        ->getPlaylistPaths();
         qDebug() << "Identified" << m_playlistIdsAndNames.size() << " playlists to export";
     } else {
         // Explicit crates/playlists have been specified to export.
@@ -492,8 +491,7 @@ void EnginePrimeExportJob::loadIds(const QSet<CrateId>& crateIds, const QSet<int
 
         for (auto&& playlistIdAndName : m_pTrackCollectionManager
                         ->internalCollection()
-                        ->getPlaylistDAO()
-                        .getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN)) {
+                        ->getPlaylistPaths()) {
             if (playlistIds.contains(playlistIdAndName.first)) {
                 m_playlistIdsAndNames.append(playlistIdAndName);
             }
@@ -560,6 +558,11 @@ void EnginePrimeExportJob::loadCrate(const CrateId& crateId) {
     qDebug() << "Loading crate" << crateId << "...";
     m_pTrackCollectionManager->internalCollection()->crates().readCrateById(
             crateId, &m_lastLoadedCrate);
+    m_lastLoadedCrate.setName(m_pTrackCollectionManager->internalCollection()
+                    ->trackSetFolders()
+                    .paths(TrackSetType::Crate)
+                    .fullName(m_lastLoadedCrate.getFolderId(),
+                            m_lastLoadedCrate.getName()));
 
     // Loop through all track ids in this crate and add to a list.
     auto result = m_pTrackCollectionManager->internalCollection()

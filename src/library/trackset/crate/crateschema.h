@@ -7,6 +7,7 @@
 
 const QString CRATETABLE_ID = QStringLiteral("id");
 const QString CRATETABLE_NAME = QStringLiteral("name");
+const QString CRATETABLE_FOLDERID = QStringLiteral("folder_id");
 
 // TODO(XXX): Fix AutoDJ database design.
 // Crates should have no dependency on AutoDJ stuff. Which

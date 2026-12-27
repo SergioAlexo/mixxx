@@ -1585,6 +1585,9 @@ add_library(
   src/library/trackset/crate/cratetablemodel.cpp
   src/library/trackset/playlistfeature.cpp
   src/library/trackset/setlogfeature.cpp
+  src/library/trackset/tracksetfolderhelper.cpp
+  src/library/trackset/tracksetfolderstorage.cpp
+  src/library/trackset/tracksetfoldertablemodel.cpp
   src/library/trackset/tracksettablemodel.cpp
   src/library/traktor/traktorfeature.cpp
   src/library/treeitem.cpp
@@ -3179,6 +3182,7 @@ if(BUILD_TESTING)
     src/test/trackmetadataexport_test.cpp
     src/test/tracknumberstest.cpp
     src/test/trackreftest.cpp
+    src/test/tracksetfolder_test.cpp
     src/test/trackupdate_test.cpp
     src/test/uuid_test.cpp
     src/test/wbatterytest.cpp

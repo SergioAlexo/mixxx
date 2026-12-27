@@ -47,7 +47,9 @@ void PlaylistDAO::populatePlaylistMembershipCache() {
     }
 }
 
-int PlaylistDAO::createPlaylist(const QString& name, const HiddenType hidden) {
+int PlaylistDAO::createPlaylist(const QString& name,
+        const HiddenType hidden,
+        TrackSetFolderId folderId) {
     //qDebug() << "PlaylistDAO::createPlaylist"
     //         << QThread::currentThread()
     //         << m_database.connectionName();
@@ -75,11 +77,14 @@ int PlaylistDAO::createPlaylist(const QString& name, const HiddenType hidden) {
     //qDebug() << "Inserting playlist" << name << "at position" << position;
 
     query.prepare(QStringLiteral(
-            "INSERT INTO Playlists (name, position, hidden, date_created, date_modified) "
-            "VALUES (:name, :position, :hidden,  CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"));
+            "INSERT INTO Playlists "
+            "(name, position, hidden, folder_id, date_created, date_modified) "
+            "VALUES (:name, :position, :hidden, :folder_id, "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"));
     query.bindValue(":name", name);
     query.bindValue(":position", position);
     query.bindValue(":hidden", static_cast<int>(hidden));
+    query.bindValue(":folder_id", folderId.toVariantOrNull());
 
     if (!query.exec()) {
         LOG_FAILED_QUERY(query);
@@ -176,13 +181,15 @@ QList<TrackId> PlaylistDAO::getAutoDJTrackIds() const {
     return getTrackIds(iAutoDJPlaylistId);
 }
 
-int PlaylistDAO::getPlaylistIdFromName(const QString& name) const {
+int PlaylistDAO::getPlaylistIdFromName(
+        const QString& name, TrackSetFolderId folderId) const {
     //qDebug() << "PlaylistDAO::getPlaylistIdFromName" << QThread::currentThread() << m_database.connectionName();
 
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
-            "SELECT id FROM Playlists WHERE name = :name"));
+            "SELECT id FROM Playlists WHERE name = :name AND folder_id IS :folder_id"));
     query.bindValue(":name", name);
+    query.bindValue(":folder_id", folderId.toVariantOrNull());
     if (query.exec()) {
         if (query.next()) {
             return query.value(query.record().indexOf("id")).toInt();

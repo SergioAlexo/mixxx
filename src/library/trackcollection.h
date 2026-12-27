@@ -13,6 +13,7 @@
 #include "library/dao/playlistdao.h"
 #include "library/dao/trackdao.h"
 #include "library/trackset/crate/cratestorage.h"
+#include "library/trackset/tracksetfolderstorage.h"
 #include "preferences/usersettings.h"
 #include "util/thread_affinity.h"
 
@@ -52,6 +53,13 @@ class TrackCollection : public QObject,
         DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
         return m_crates;
     }
+
+    TrackSetFolderStorage& trackSetFolders() {
+        DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+        return m_trackSetFolders;
+    }
+
+    QList<QPair<int, QString>> getPlaylistPaths() const;
 
     TrackDAO& getTrackDAO() {
         DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
@@ -174,6 +182,7 @@ class TrackCollection : public QObject,
 
     PlaylistDAO m_playlistDao;
     CrateStorage m_crates;
+    TrackSetFolderStorage m_trackSetFolders;
     CueDAO m_cueDao;
     DirectoryDAO m_directoryDao;
     AnalysisDao m_analysisDao;

@@ -31,7 +31,7 @@ TEST_F(CrateStorageTest, persistentLifecycle) {
     // Find this crate by name
     {
         Crate crate;
-        ASSERT_TRUE(m_crateStorage.readCrateByName(kCrateName, &crate));
+        ASSERT_TRUE(m_crateStorage.readCrateByName(kCrateName, TrackSetFolderId(), &crate));
         EXPECT_EQ(kCrateName, crate.getName());
         crateId = crate.getId();
         ASSERT_TRUE(crateId.isValid());

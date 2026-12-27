@@ -57,6 +57,7 @@ class BasePlaylistFeature : public BaseTrackSetFeature {
     virtual void slotPlaylistContentOrLockChanged(const QSet<int>& playlistIds) = 0;
     virtual void slotPlaylistTableRenamed(int playlistId, const QString& newName) = 0;
     void slotCreatePlaylist();
+    void slotCreatePlaylistInFolder();
     void renameItem(const QModelIndex& index) override;
     void deleteItem(const QModelIndex& index) override;
 
@@ -86,10 +87,14 @@ class BasePlaylistFeature : public BaseTrackSetFeature {
     struct IdAndLabel {
         int id;
         QString label;
+        TrackSetFolderId folderId = TrackSetFolderId();
     };
 
     virtual void updateChildModel(const QSet<int>& playlistIds);
     virtual void clearChildModel();
+    virtual TrackSetFolderId destinationFolderId() const {
+        return TrackSetFolderId();
+    }
 
     /// borrows pChild which must not be null
     virtual void decorateChild(gsl::strict_not_null<TreeItem*> pChild, int playlistId) = 0;
@@ -132,8 +137,10 @@ class BasePlaylistFeature : public BaseTrackSetFeature {
     const QString m_countsDurationTableName;
     TrackId m_selectedTrackId;
 
-  private slots:
+  protected slots:
     void slotTrackSelected(TrackId trackId);
+
+  private slots:
     void slotResetSelectedTrack();
 
   private:
@@ -141,6 +148,7 @@ class BasePlaylistFeature : public BaseTrackSetFeature {
     void connectPlaylistDAO();
     virtual QString getRootViewHtml() const = 0;
     bool markTreeItem(TreeItem* pTreeItem);
+    void updateTreeItems(TreeItem* pParent, const QSet<int>& playlistIds);
     QString fetchPlaylistLabel(int playlistId);
 
 

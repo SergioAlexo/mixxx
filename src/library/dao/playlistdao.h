@@ -5,6 +5,7 @@
 #include <QSet>
 
 #include "library/dao/dao.h"
+#include "library/trackset/tracksetfolder.h"
 #include "track/trackid.h"
 #include "util/class.h"
 
@@ -35,7 +36,9 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void initialize(const QSqlDatabase& database) override;
 
     // Create a playlist, fails with -1 if already exists
-    int createPlaylist(const QString& name, const HiddenType type = PLHT_NOT_HIDDEN);
+    int createPlaylist(const QString& name,
+            const HiddenType type = PLHT_NOT_HIDDEN,
+            TrackSetFolderId folderId = TrackSetFolderId());
     // Create a playlist, appends "(n)" if already exists, name becomes the new name
     int createUniquePlaylist(QString* pName, const HiddenType type = PLHT_NOT_HIDDEN);
     // Delete a playlist
@@ -72,7 +75,8 @@ class PlaylistDAO : public QObject, public virtual DAO {
     // Find out the name of the playlist at the given Id
     QString getPlaylistName(const int playlistId) const;
     // Get the playlist id by its name
-    int getPlaylistIdFromName(const QString& name) const;
+    int getPlaylistIdFromName(const QString& name,
+            TrackSetFolderId folderId = TrackSetFolderId()) const;
     // Get the id of the playlist at index. Note that the index is the natural
     // position in the database table, not the display order position column
     // stored in the database.

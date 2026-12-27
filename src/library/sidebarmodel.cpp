@@ -1,7 +1,9 @@
 #include "library/sidebarmodel.h"
 
+#include <QMimeData>
 #include <QTimer>
 #include <QUrl>
+#include <memory>
 
 #include "library/libraryfeature.h"
 #include "library/treeitem.h"
@@ -449,6 +451,36 @@ void SidebarModel::deleteItem(const QModelIndex& index) {
     }
 }
 
+Qt::ItemFlags SidebarModel::flags(const QModelIndex& index) const {
+    Qt::ItemFlags itemFlags = QAbstractItemModel::flags(index);
+    if (index.isValid() && index.internalPointer() != this) {
+        const auto* pTreeItem = static_cast<TreeItem*>(index.internalPointer());
+        if (pTreeItem && !pTreeItem->getUrl().isEmpty()) {
+            itemFlags |= Qt::ItemIsDragEnabled;
+        }
+    }
+    return itemFlags;
+}
+
+QMimeData* SidebarModel::mimeData(const QModelIndexList& indexes) const {
+    QList<QUrl> urls;
+    for (const QModelIndex& index : indexes) {
+        if (!index.isValid() || index.internalPointer() == this) {
+            continue;
+        }
+        const auto* pTreeItem = static_cast<TreeItem*>(index.internalPointer());
+        if (pTreeItem && !pTreeItem->getUrl().isEmpty()) {
+            urls.append(pTreeItem->getUrl());
+        }
+    }
+    if (urls.isEmpty()) {
+        return nullptr;
+    }
+    auto pMimeData = std::make_unique<QMimeData>();
+    pMimeData->setUrls(urls);
+    return pMimeData.release();
+}
+
 bool SidebarModel::dropAccept(const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource) {
     if constexpr (kDebug) {
         qDebug() << "SidebarModel::dropAccept() index=" << index << urls;
@@ -559,6 +591,8 @@ void SidebarModel::slotRowsAboutToBeInserted(const QModelIndex& parent, int star
 
 void SidebarModel::slotRowsAboutToBeRemoved(const QModelIndex& parent, int start, int end) {
     //qDebug() << "slotRowsABoutToBeRemoved" << parent << start << end;
+
+    stopPressedUntilClickedTimer();
 
     QModelIndex newParent = translateSourceIndex(parent);
     beginRemoveRows(newParent, start, end);

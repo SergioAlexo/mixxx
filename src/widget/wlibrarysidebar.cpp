@@ -14,13 +14,13 @@ WLibrarySidebar::WLibrarySidebar(QWidget* parent)
         : QTreeView(parent),
           WBaseWidget(this),
           m_hoverExpandDelay(mixxx::library::prefs::kSidebarHoverExpandDelayDefault),
-          m_lastDragMoveAccepted(false) {
+          m_lastDragMoveAccepted(false),
+          m_draggingSidebarItem(false) {
     qRegisterMetaType<FocusWidget>("FocusWidget");
     //Set some properties
     setHeaderHidden(true);
     setSelectionMode(QAbstractItemView::SingleSelection);
     //Drag and drop setup
-    setDragEnabled(false);
     setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(true);
     setAcceptDrops(true);
@@ -56,7 +56,9 @@ void WLibrarySidebar::dragEnterEvent(QDragEnterEvent* pEvent) {
         // FIXME Unless the cursor is steady after entering the sidebar (which
         // is veryhard to achieve for humans) QDragEnterEvent is followed by one
         // or more QDragMoveEvent, so don't check here at all and rely on dragMove?
-        if (DragAndDropHelper::urlsContainSupportedTrackFiles(pEvent->mimeData()->urls(), true)) {
+        if (pEvent->source() == this ||
+                DragAndDropHelper::urlsContainSupportedTrackFiles(
+                        pEvent->mimeData()->urls(), true)) {
             pEvent->acceptProposedAction();
             return;
         }
@@ -87,6 +89,7 @@ void WLibrarySidebar::dragMoveEvent(QDragMoveEvent* pEvent) {
     }
 
     m_hoverIndex = index;
+    m_draggingSidebarItem = pEvent->source() == this;
 
     if (m_hoverExpandDelay >= 0) {
         // Timeout of < 0 disables auto-expand
@@ -104,14 +107,6 @@ void WLibrarySidebar::dragMoveEvent(QDragMoveEvent* pEvent) {
     }
 
     const QList<QUrl> urls = pEvent->mimeData()->urls();
-    // Drag and drop within this widget
-    if ((pEvent->source() == this) && (pEvent->possibleActions() & Qt::MoveAction)) {
-        // Do nothing.
-        m_lastDragMoveAccepted = false;
-        pEvent->ignore();
-        return;
-    }
-
     SidebarModel* pSidebarModel = qobject_cast<SidebarModel*>(model());
     VERIFY_OR_DEBUG_ASSERT(pSidebarModel) {
         m_lastDragMoveAccepted = false;
@@ -133,7 +128,7 @@ void WLibrarySidebar::timerEvent(QTimerEvent* pEvent) {
         if (viewport()->rect().contains(pos)) {
             QModelIndex index = indexAt(pos);
             if (m_hoverIndex == index) {
-                setExpanded(index, !isExpanded(index));
+                setExpanded(index, m_draggingSidebarItem || !isExpanded(index));
             }
         }
         m_expandTimer.stop();
@@ -149,12 +144,6 @@ void WLibrarySidebar::dropEvent(QDropEvent* pEvent) {
     toggleDragHoverPropertyAndUpdateStyle(false);
 
     if (!pEvent->mimeData()->hasUrls()) {
-        pEvent->ignore();
-        return;
-    }
-    // Drag and drop within this widget
-    if ((pEvent->source() == this) && (pEvent->possibleActions() & Qt::MoveAction)) {
-        // Do nothing.
         pEvent->ignore();
         return;
     }
@@ -247,6 +236,26 @@ bool WLibrarySidebar::isChildIndexSelected(const QModelIndex& index) {
         return false;
     }
     return translated == selIndex;
+}
+
+void WLibrarySidebar::setChildIndexExpanded(const QModelIndex& index, bool expand) {
+    SidebarModel* pSidebarModel = qobject_cast<SidebarModel*>(model());
+    VERIFY_OR_DEBUG_ASSERT(pSidebarModel) {
+        return;
+    }
+    const QModelIndex translated = pSidebarModel->translateChildIndex(index);
+    if (translated.isValid()) {
+        setExpanded(translated, expand);
+    }
+}
+
+bool WLibrarySidebar::isChildIndexExpanded(const QModelIndex& index) {
+    SidebarModel* pSidebarModel = qobject_cast<SidebarModel*>(model());
+    VERIFY_OR_DEBUG_ASSERT(pSidebarModel) {
+        return false;
+    }
+    const QModelIndex translated = pSidebarModel->translateChildIndex(index);
+    return translated.isValid() && isExpanded(translated);
 }
 
 bool WLibrarySidebar::isFeatureRootIndexSelected(LibraryFeature* pFeature) {
@@ -379,8 +388,10 @@ void WLibrarySidebar::selectIndex(const QModelIndex& index, bool scrollToIndex) 
     if (selectionModel()) {
         selectionModel()->deleteLater();
     }
-    if (index.parent().isValid()) {
-        expand(index.parent());
+    for (QModelIndex parentIndex = index.parent();
+            parentIndex.isValid();
+            parentIndex = parentIndex.parent()) {
+        expand(parentIndex);
     }
     setSelectionModel(pModel);
     if (!scrollToIndex) {

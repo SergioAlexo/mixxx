@@ -69,6 +69,7 @@ class AutoDJFeature : public LibraryFeature {
 
     // Initialize the list of crates loaded into the auto-DJ queue.
     void constructCrateChildModel();
+    QString crateLabel(const Crate& crate) const;
     void removeCrateFromAutoDj(CrateId crateId = CrateId());
 
     // The "Crates" tree-item under the "Auto DJ" tree-item.
@@ -102,6 +103,7 @@ class AutoDJFeature : public LibraryFeature {
     // Implements the context-menu item.
     void slotRemoveCrateFromAutoDj();
     void slotCrateChanged(CrateId crateId);
+    void slotTrackSetFoldersChanged(TrackSetType type);
     // Adds a random track from all loaded crates to the auto-DJ queue.
     void slotAddRandomTrack();
     // Adds a random track from the queue upon hitting minimum number

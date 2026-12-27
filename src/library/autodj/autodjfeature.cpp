@@ -19,6 +19,7 @@
 #include "util/clipboard.h"
 #include "util/defs.h"
 #include "util/dnd.h"
+#include "util/qt.h"
 #include "widget/wlibrary.h"
 #include "widget/wlibrarysidebar.h"
 
@@ -91,6 +92,10 @@ AutoDJFeature::AutoDJFeature(Library* pLibrary,
             &TrackCollection::crateDeleted,
             this,
             &AutoDJFeature::slotCrateChanged);
+    connect(&m_pTrackCollection->trackSetFolders(),
+            &TrackSetFolderStorage::foldersChanged,
+            this,
+            &AutoDJFeature::slotTrackSetFoldersChanged);
 
     // Create context-menu items for enabling/disabling the auto-DJ
     m_pEnableAutoDJAction = make_parented<QAction>(tr("Enable Auto DJ"), this);
@@ -274,6 +279,22 @@ void AutoDJFeature::slotRemoveCrateFromAutoDj() {
     removeCrateFromAutoDj(crateId);
 }
 
+QString AutoDJFeature::crateLabel(const Crate& crate) const {
+    return m_pTrackCollection->trackSetFolders()
+            .paths(TrackSetType::Crate)
+            .fullName(crate.getFolderId(), crate.getName());
+}
+
+void AutoDJFeature::slotTrackSetFoldersChanged(TrackSetType type) {
+    if (type != TrackSetType::Crate) {
+        return;
+    }
+    const QList<Crate> crates = m_crateList;
+    for (const Crate& crate : crates) {
+        slotCrateChanged(crate.getId());
+    }
+}
+
 void AutoDJFeature::slotCrateChanged(CrateId crateId) {
     Crate crate;
     if (m_pTrackCollection->crates().readCrateById(crateId, &crate) && crate.isAutoDjSource()) {
@@ -283,7 +304,7 @@ void AutoDJFeature::slotCrateChanged(CrateId crateId) {
             if (m_crateList[i].getId() == crateId) {
                 QModelIndex parentIndex = m_pSidebarModel->index(0, 0);
                 QModelIndex childIndex = m_pSidebarModel->index(i, 0, parentIndex);
-                m_pSidebarModel->setData(childIndex, crate.getName(), Qt::DisplayRole);
+                m_pSidebarModel->setData(childIndex, crateLabel(crate), Qt::DisplayRole);
                 m_crateList[i] = crate;
                 return; // early exit
             }
@@ -293,7 +314,7 @@ void AutoDJFeature::slotCrateChanged(CrateId crateId) {
         // TODO() Use here std::span to get around the heap alloctaion of
         // std::vector for a single element.
         std::vector<std::unique_ptr<TreeItem>> rows;
-        rows.push_back(std::make_unique<TreeItem>(crate.getName(), crate.getId().toVariant()));
+        rows.push_back(std::make_unique<TreeItem>(crateLabel(crate), crate.getId().toVariant()));
         QModelIndex parentIndex = m_pSidebarModel->index(0, 0);
         m_pSidebarModel->insertTreeItemRows(std::move(rows), m_crateList.length(), parentIndex);
         m_crateList.append(crate);
@@ -360,7 +381,7 @@ void AutoDJFeature::constructCrateChildModel() {
     Crate crate;
     while (autoDjCrates.populateNext(&crate)) {
         // Create the TreeItem for this crate.
-        m_pCratesTreeItem->appendChild(crate.getName(), crate.getId().toVariant());
+        m_pCratesTreeItem->appendChild(crateLabel(crate), crate.getId().toVariant());
         m_crateList.append(crate);
     }
 }
@@ -388,7 +409,9 @@ void AutoDJFeature::onRightClickChild(const QPoint& globalPos,
         CrateSelectResult nonAutoDjCrates(m_pTrackCollection->crates().selectAutoDjCrates(false));
         Crate crate;
         while (nonAutoDjCrates.populateNext(&crate)) {
-            auto pAction = std::make_unique<QAction>(crate.getName(), &crateMenu);
+            auto pAction = std::make_unique<QAction>(
+                    mixxx::escapeTextPropertyWithoutShortcuts(crateLabel(crate)),
+                    &crateMenu);
             auto crateId = crate.getId();
             connect(pAction.get(), &QAction::triggered, this, [this, crateId] {
                 slotAddCrateToAutoDj(crateId);

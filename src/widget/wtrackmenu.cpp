@@ -7,6 +7,7 @@
 #include <QListWidget>
 #include <QModelIndex>
 #include <QVBoxLayout>
+#include <algorithm>
 
 #include "analyzer/analyzerscheduledtrack.h"
 #include "analyzer/analyzersilence.h"
@@ -1554,7 +1555,7 @@ void WTrackMenu::slotPopulatePlaylistMenu() {
                                              ->internalCollection()
                                              ->getPlaylistDAO();
     const QList<QPair<int, QString>> playlists =
-            playlistDao.getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN);
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistPaths();
 
     for (const auto& [id, name] : playlists) {
         // No leak because making the menu the parent means they will be
@@ -1649,13 +1650,30 @@ void WTrackMenu::slotPopulateCrateMenu() {
                     ->crates()
                     .selectCratesWithTrackCount(trackIds));
 
-    CrateSummary crate;
-    while (allCrates.populateNext(&crate)) {
+    const TrackSetFolderPaths folderPaths =
+            m_pLibrary->trackCollectionManager()
+                    ->internalCollection()
+                    ->trackSetFolders()
+                    .paths(TrackSetType::Crate);
+    QList<CrateSummary> crates;
+    CrateSummary nextCrate;
+    while (allCrates.populateNext(&nextCrate)) {
+        crates.append(nextCrate);
+    }
+    std::stable_sort(crates.begin(),
+            crates.end(),
+            [&folderPaths](const CrateSummary& lhs, const CrateSummary& rhs) {
+                return folderPaths.sortOrder(lhs.getFolderId()) <
+                        folderPaths.sortOrder(rhs.getFolderId());
+            });
+
+    for (const CrateSummary& crate : std::as_const(crates)) {
         auto pAction = make_parented<QWidgetAction>(
                 m_pCrateMenu);
         // Use a custom QCheckBox with fixed hover behavior.
         auto pCheckBox = make_parented<WMenuCheckBox>(
-                mixxx::escapeTextPropertyWithoutShortcuts(crate.getName()),
+                mixxx::escapeTextPropertyWithoutShortcuts(
+                        folderPaths.fullName(crate.getFolderId(), crate.getName())),
                 m_pCrateMenu);
         pCheckBox->setProperty(kCrateIdProp, QVariant::fromValue(crate.getId()));
         pCheckBox->setEnabled(!crate.isLocked());

@@ -51,6 +51,10 @@ class DbId {
         return QVariant(m_value);
     }
 
+    QVariant toVariantOrNull() const {
+        return isValid() ? toVariant() : QVariant(QMetaType::fromType<int>());
+    }
+
     QString toString() const {
         return QString::number(m_value);
     }

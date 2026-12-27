@@ -28,6 +28,8 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     void renameSelectedItem();
     bool isLeafNodeSelected();
     bool isChildIndexSelected(const QModelIndex& index);
+    void setChildIndexExpanded(const QModelIndex& index, bool expand);
+    bool isChildIndexExpanded(const QModelIndex& index);
     bool isFeatureRootIndexSelected(LibraryFeature* pFeature);
 
   public slots:
@@ -57,4 +59,5 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     int m_hoverExpandDelay;
     QModelIndex m_hoverIndex;
     bool m_lastDragMoveAccepted;
+    bool m_draggingSidebarItem;
 };

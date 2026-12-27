@@ -5,6 +5,7 @@
 #include <QMenu>
 #include <QStandardPaths>
 #include <algorithm>
+#include <functional>
 #include <vector>
 
 #include "analyzer/analyzerscheduledtrack.h"
@@ -51,7 +52,8 @@ CrateFeature::CrateFeature(Library* pLibrary,
         : BaseTrackSetFeature(pLibrary, pConfig, "CRATEHOME", QStringLiteral("crates")),
           m_lockedCrateIcon(":/images/library/ic_library_locked_tracklist.svg"),
           m_pTrackCollection(pLibrary->trackCollectionManager()->internalCollection()),
-          m_crateTableModel(this, pLibrary->trackCollectionManager()) {
+          m_crateTableModel(this, pLibrary->trackCollectionManager()),
+          m_folderHelper(nullptr, pLibrary, m_pSidebarModel, TrackSetType::Crate) {
     initActions();
 
     // construct child model
@@ -67,7 +69,40 @@ void CrateFeature::initActions() {
     connect(m_pCreateCrateAction.get(),
             &QAction::triggered,
             this,
-            &CrateFeature::slotCreateCrate);
+            &CrateFeature::slotCreateCrateInFolder);
+
+    m_pCreateFolderAction = make_parented<QAction>(tr("Create New Folder"), this);
+    connect(m_pCreateFolderAction.get(), &QAction::triggered, this, [this] {
+        m_folderHelper.createFolder(
+                m_folderHelper.destinationFromIndex(m_lastRightClickedIndex));
+    });
+    m_pRenameFolderAction = make_parented<QAction>(tr("Rename"), this);
+    connect(m_pRenameFolderAction.get(), &QAction::triggered, this, [this] {
+        m_folderHelper.renameFolder(
+                TrackSetFolderHelper::folderIdFromIndex(m_lastRightClickedIndex));
+    });
+    m_pDeleteFolderAction = make_parented<QAction>(tr("Remove"), this);
+    connect(m_pDeleteFolderAction.get(), &QAction::triggered, this, [this] {
+        m_folderHelper.deleteFolder(
+                TrackSetFolderHelper::folderIdFromIndex(m_lastRightClickedIndex));
+    });
+    m_pAnalyzeFolderAction = make_parented<QAction>(tr("Analyze entire Folder"), this);
+    connect(m_pAnalyzeFolderAction.get(), &QAction::triggered, this, [this] {
+        QSet<TrackId> trackIds;
+        const QList<CrateId> crateIds = crateIdsInFolder(m_lastRightClickedIndex);
+        for (const CrateId& crateId : crateIds) {
+            CrateTrackSelectResult crateTracks(
+                    m_pTrackCollection->crates().selectCrateTracksSorted(crateId));
+            while (crateTracks.next()) {
+                trackIds.insert(crateTracks.trackId());
+            }
+        }
+        QList<AnalyzerScheduledTrack> tracks;
+        for (const TrackId& trackId : std::as_const(trackIds)) {
+            tracks.append(trackId);
+        }
+        emit analyzeTracks(tracks);
+    });
 
     m_pRenameCrateAction = make_parented<QAction>(tr("Rename"), this);
     connect(m_pRenameCrateAction.get(),
@@ -182,6 +217,16 @@ void CrateFeature::connectTrackCollection() {
             &TrackCollection::crateSummaryChanged,
             this,
             &CrateFeature::slotUpdateCrateLabels);
+    connect(&m_pTrackCollection->trackSetFolders(),
+            &TrackSetFolderStorage::foldersChanged,
+            this,
+            &CrateFeature::slotFoldersChanged);
+}
+
+void CrateFeature::slotFoldersChanged(TrackSetType type) {
+    if (type == TrackSetType::Crate) {
+        rebuildChildModelAndRestoreSelection();
+    }
 }
 
 QVariant CrateFeature::title() {
@@ -216,7 +261,7 @@ QString CrateFeature::formatRootViewHtml() const {
 
 std::unique_ptr<TreeItem> CrateFeature::newTreeItemForCrateSummary(
         const CrateSummary& crateSummary) {
-    auto pTreeItem = TreeItem::newRoot(this);
+    auto pTreeItem = std::make_unique<TreeItem>();
     updateTreeItemForCrateSummary(pTreeItem.get(), crateSummary);
     return pTreeItem;
 }
@@ -236,8 +281,23 @@ void CrateFeature::updateTreeItemForCrateSummary(
     pTreeItem->setIcon(crateSummary.isLocked() ? m_lockedCrateIcon : QIcon());
 }
 
+bool CrateFeature::dropAccept(const QList<QUrl>& urls, QObject* pSource) {
+    return pSource && m_folderHelper.moveLater(urls, TrackSetFolderId());
+}
+
+bool CrateFeature::dragMoveAccept(const QList<QUrl>& urls) {
+    return m_folderHelper.canMove(urls, TrackSetFolderId());
+}
+
 bool CrateFeature::dropAcceptChild(
         const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource) {
+    if (pSource &&
+            m_folderHelper.moveLater(urls, m_folderHelper.destinationFromIndex(index))) {
+        return true;
+    }
+    if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
+        return false;
+    }
     CrateId crateId(crateIdFromIndex(index));
     VERIFY_OR_DEBUG_ASSERT(crateId.isValid()) {
         return false;
@@ -261,6 +321,9 @@ bool CrateFeature::dropAcceptChild(
 }
 
 bool CrateFeature::dragMoveAcceptChild(const QModelIndex& index, const QList<QUrl>& urls) {
+    if (m_folderHelper.canMove(urls, m_folderHelper.destinationFromIndex(index))) {
+        return true;
+    }
     CrateId crateId(crateIdFromIndex(index));
     if (!crateId.isValid()) {
         return false;
@@ -288,6 +351,7 @@ void CrateFeature::bindLibraryWidget(
 void CrateFeature::bindSidebarWidget(WLibrarySidebar* pSidebarWidget) {
     // store the sidebar widget pointer for later use in onRightClickChild
     m_pSidebarWidget = pSidebarWidget;
+    m_folderHelper.setSidebarWidget(pSidebarWidget);
 }
 
 TreeItemModel* CrateFeature::sidebarModel() const {
@@ -301,6 +365,17 @@ void CrateFeature::activate() {
 
 void CrateFeature::activateChild(const QModelIndex& index) {
     qDebug() << "   CrateFeature::activateChild()" << index;
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (folderId.isValid()) {
+        m_lastClickedIndex = index;
+        m_lastRightClickedIndex = QModelIndex();
+        m_prevSiblingCrate = CrateId();
+        emit saveModelState();
+        m_folderHelper.tableModel()->selectFolder(folderId);
+        emit showTrackModel(m_folderHelper.tableModel());
+        emit enableCoverArtDisplay(true);
+        return;
+    }
     CrateId crateId(crateIdFromIndex(index));
     VERIFY_OR_DEBUG_ASSERT(crateId.isValid()) {
         return;
@@ -362,6 +437,7 @@ void CrateFeature::onRightClick(const QPoint& globalPos) {
     m_lastRightClickedIndex = QModelIndex();
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreateCrateAction.get());
+    menu.addAction(m_pCreateFolderAction.get());
     menu.addSeparator();
     menu.addAction(m_pCreateImportPlaylistAction.get());
 #ifdef __ENGINEPRIME__
@@ -375,6 +451,22 @@ void CrateFeature::onRightClickChild(
         const QPoint& globalPos, const QModelIndex& index) {
     //Save the model index so we can get it in the action slots...
     m_lastRightClickedIndex = index;
+    if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
+        QMenu menu(m_pSidebarWidget);
+        menu.addAction(m_pCreateCrateAction.get());
+        menu.addAction(m_pCreateFolderAction.get());
+        menu.addSeparator();
+        menu.addAction(m_pRenameFolderAction.get());
+        menu.addAction(m_pDeleteFolderAction.get());
+        m_folderHelper.addMoveMenu(&menu, index);
+        menu.addSeparator();
+        menu.addAction(m_pAnalyzeFolderAction.get());
+        menu.addSeparator();
+        menu.addAction(m_pCreateImportPlaylistAction.get());
+        menu.exec(globalPos);
+        m_lastRightClickedIndex = QModelIndex();
+        return;
+    }
     CrateId crateId(crateIdFromIndex(index));
     if (!crateId.isValid()) {
         return;
@@ -395,11 +487,13 @@ void CrateFeature::onRightClickChild(
 
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreateCrateAction.get());
+    menu.addAction(m_pCreateFolderAction.get());
     menu.addSeparator();
     menu.addAction(m_pRenameCrateAction.get());
     menu.addAction(m_pDuplicateCrateAction.get());
     menu.addAction(m_pDeleteCrateAction.get());
     menu.addAction(m_pLockCrateAction.get());
+    m_folderHelper.addMoveMenu(&menu, index);
     menu.addSeparator();
     menu.addAction(m_pAutoDjTrackSourceAction.get());
     menu.addSeparator();
@@ -412,12 +506,19 @@ void CrateFeature::onRightClickChild(
     menu.addAction(m_pExportCrateAction.get());
 #endif
     menu.exec(globalPos);
+    m_lastRightClickedIndex = QModelIndex();
 }
 
 void CrateFeature::slotCreateCrate() {
+    m_lastRightClickedIndex = QModelIndex();
+    slotCreateCrateInFolder();
+}
+
+void CrateFeature::slotCreateCrateInFolder() {
     CrateId crateId =
             CrateFeatureHelper(m_pTrackCollection, m_pConfig)
-                    .createEmptyCrate();
+                    .createEmptyCrate(
+                            m_folderHelper.destinationFromIndex(m_lastRightClickedIndex));
     if (crateId.isValid()) {
         // expand Crates and scroll to new crate
         m_pSidebarWidget->selectChildIndex(indexFromCrateId(crateId), false);
@@ -425,8 +526,14 @@ void CrateFeature::slotCreateCrate() {
 }
 
 void CrateFeature::deleteItem(const QModelIndex& index) {
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (folderId.isValid()) {
+        m_folderHelper.deleteFolder(folderId);
+        return;
+    }
     m_lastRightClickedIndex = index;
     slotDeleteCrate();
+    m_lastRightClickedIndex = QModelIndex();
 }
 
 void CrateFeature::slotDeleteCrate() {
@@ -463,8 +570,14 @@ void CrateFeature::slotDeleteCrate() {
 }
 
 void CrateFeature::renameItem(const QModelIndex& index) {
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (folderId.isValid()) {
+        m_folderHelper.renameFolder(folderId);
+        return;
+    }
     m_lastRightClickedIndex = index;
     slotRenameCrate();
+    m_lastRightClickedIndex = QModelIndex();
 }
 
 void CrateFeature::slotRenameCrate() {
@@ -491,7 +604,7 @@ void CrateFeature::slotRenameCrate() {
                         tr("A crate cannot have a blank name."));
                 continue;
             }
-            if (m_pTrackCollection->crates().readCrateByName(newName)) {
+            if (m_pTrackCollection->crates().readCrateByName(newName, crate.getFolderId())) {
                 QMessageBox::warning(nullptr,
                         tr("Renaming Crate Failed"),
                         tr("A crate by that name already exists."));
@@ -546,43 +659,24 @@ void CrateFeature::slotAutoDjTrackSourceChanged() {
     }
 }
 
-QModelIndex CrateFeature::rebuildChildModel(CrateId selectedCrateId) {
-    qDebug() << "CrateFeature::rebuildChildModel()" << selectedCrateId;
-
+void CrateFeature::rebuildChildModel() {
+    m_lastClickedIndex = QModelIndex();
     m_lastRightClickedIndex = QModelIndex();
 
-    TreeItem* pRootItem = m_pSidebarModel->getRootItem();
-    VERIFY_OR_DEBUG_ASSERT(pRootItem != nullptr) {
-        return QModelIndex();
-    }
-    m_pSidebarModel->removeRows(0, pRootItem->childRows());
-
-    std::vector<std::unique_ptr<TreeItem>> modelRows;
-    modelRows.reserve(m_pTrackCollection->crates().countCrates());
-
-    int selectedRow = -1;
+    std::vector<TrackSetFolderHelper::Entry> entries;
+    entries.reserve(m_pTrackCollection->crates().countCrates());
     CrateSummarySelectResult crateSummaries(
             m_pTrackCollection->crates().selectCrateSummaries());
     CrateSummary crateSummary;
     while (crateSummaries.populateNext(&crateSummary)) {
-        modelRows.push_back(newTreeItemForCrateSummary(crateSummary));
-        if (selectedCrateId == crateSummary.getId()) {
-            // save index for selection
-            selectedRow = static_cast<int>(modelRows.size()) - 1;
-        }
+        entries.push_back({newTreeItemForCrateSummary(crateSummary),
+                crateSummary.getId().toVariant().toInt(),
+                crateSummary.getFolderId()});
     }
-
-    // Append all the newly created TreeItems in a dynamic way to the childmodel
-    m_pSidebarModel->insertTreeItemRows(std::move(modelRows), 0);
+    m_folderHelper.rebuildSidebarModel(std::move(entries));
 
     // Update rendering of crates depending on the currently selected track
     slotTrackSelected(m_selectedTrackId);
-
-    if (selectedRow >= 0) {
-        return m_pSidebarModel->index(selectedRow, 0);
-    } else {
-        return QModelIndex();
-    }
 }
 
 void CrateFeature::updateChildModel(const QSet<CrateId>& updatedCrateIds) {
@@ -607,6 +701,32 @@ void CrateFeature::updateChildModel(const QSet<CrateId>& updatedCrateIds) {
         // have been modified.
         slotTrackSelected(m_selectedTrackId);
     }
+    refreshSelectedFolder(updatedCrateIds);
+}
+
+QList<CrateId> CrateFeature::crateIdsInFolder(const QModelIndex& index) const {
+    QList<CrateId> crateIds;
+    TrackSetFolderHelper::forEachDescendant(
+            m_pSidebarModel->getItem(index), [&](TreeItem* pItem) {
+                if (!TrackSetFolderHelper::folderIdFromItem(pItem).isValid()) {
+                    crateIds.append(CrateId(pItem->getData()));
+                }
+            });
+    return crateIds;
+}
+
+void CrateFeature::refreshSelectedFolder(const QSet<CrateId>& updatedCrateIds) {
+    if (!TrackSetFolderHelper::folderIdFromIndex(m_lastClickedIndex).isValid() ||
+            !isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
+        return;
+    }
+    const QList<CrateId> crateIds = crateIdsInFolder(m_lastClickedIndex);
+    for (const CrateId& crateId : crateIds) {
+        if (updatedCrateIds.contains(crateId)) {
+            m_folderHelper.tableModel()->select();
+            return;
+        }
+    }
 }
 
 CrateId CrateFeature::crateIdFromIndex(const QModelIndex& index) const {
@@ -614,7 +734,7 @@ CrateId CrateFeature::crateIdFromIndex(const QModelIndex& index) const {
         return CrateId();
     }
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    if (item == nullptr) {
+    if (item == nullptr || TrackSetFolderHelper::folderIdFromItem(item).isValid()) {
         return CrateId();
     }
     return CrateId(item->getData());
@@ -624,14 +744,16 @@ QModelIndex CrateFeature::indexFromCrateId(CrateId crateId) const {
     VERIFY_OR_DEBUG_ASSERT(crateId.isValid()) {
         return QModelIndex();
     }
-    for (int row = 0; row < m_pSidebarModel->rowCount(); ++row) {
-        QModelIndex index = m_pSidebarModel->index(row, 0);
-        TreeItem* pTreeItem = m_pSidebarModel->getItem(index);
-        DEBUG_ASSERT(pTreeItem != nullptr);
-        if (!pTreeItem->hasChildren() && // leaf node
-                (CrateId(pTreeItem->getData()) == crateId)) {
-            return index;
-        }
+    TreeItem* pCrateItem = nullptr;
+    TrackSetFolderHelper::forEachDescendant(
+            m_pSidebarModel->getRootItem(), [&](TreeItem* pItem) {
+                if (!TrackSetFolderHelper::folderIdFromItem(pItem).isValid() &&
+                        CrateId(pItem->getData()) == crateId) {
+                    pCrateItem = pItem;
+                }
+            });
+    if (pCrateItem) {
+        return m_pSidebarModel->index(pCrateItem);
     }
     qDebug() << "Tree item for crate not found:" << crateId;
     return QModelIndex();
@@ -708,6 +830,8 @@ void CrateFeature::slotCreateImportCrate() {
     m_pConfig->set(kConfigKeyLastImportExportCrateDirectoryKey,
             ConfigValue(fileDirectory.absoluteDir().canonicalPath()));
 
+    const TrackSetFolderId folderId =
+            m_folderHelper.destinationFromIndex(m_lastRightClickedIndex);
     CrateId lastCrateId;
 
     // For each selected file create a new crate
@@ -715,6 +839,7 @@ void CrateFeature::slotCreateImportCrate() {
         const QFileInfo fileInfo(playlistFile);
 
         Crate crate;
+        crate.setFolderId(folderId);
 
         // Get a valid name
         const QString baseName = fileInfo.completeBaseName();
@@ -725,7 +850,7 @@ void CrateFeature::slotCreateImportCrate() {
             }
             name = name.trimmed();
             if (!name.isEmpty()) {
-                if (!m_pTrackCollection->crates().readCrateByName(name)) {
+                if (!m_pTrackCollection->crates().readCrateByName(name, folderId)) {
                     // unused crate name found
                     crate.setName(std::move(name));
                     DEBUG_ASSERT(crate.hasName());
@@ -873,7 +998,7 @@ void CrateFeature::storePrevSiblingCrateId(CrateId crateId) {
         if (newIndex.isValid()) {
             TreeItem* pTreeItem = m_pSidebarModel->getItem(newIndex);
             DEBUG_ASSERT(pTreeItem != nullptr);
-            if (!pTreeItem->hasChildren()) {
+            if (crateIdFromIndex(newIndex).isValid()) {
                 m_prevSiblingCrate = crateIdFromIndex(newIndex);
             }
         }
@@ -881,21 +1006,33 @@ void CrateFeature::storePrevSiblingCrateId(CrateId crateId) {
 }
 
 void CrateFeature::slotCrateTableChanged(CrateId) {
-    if (isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
-        // If the previously selected crate was loaded to the tracks table and
-        // selected in the sidebar try to activate that or a sibling
-        rebuildChildModel();
-        if (!activateCrate(m_crateTableModel.selectedCrate())) {
-            // probably last clicked crate was deleted, try to
-            // select the stored sibling
-            if (m_prevSiblingCrate.isValid()) {
-                activateCrate(m_prevSiblingCrate);
-            }
-        }
-    } else {
+    rebuildChildModelAndRestoreSelection();
+}
+
+void CrateFeature::rebuildChildModelAndRestoreSelection() {
+    if (!isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
         // No valid selection to restore
         rebuildChildModel();
+        return;
     }
+    const TrackSetFolderId parentFolderId =
+            m_folderHelper.destinationFromIndex(m_lastClickedIndex);
+    const bool folderSelected =
+            TrackSetFolderHelper::folderIdFromIndex(m_lastClickedIndex).isValid();
+    rebuildChildModel();
+    if (!folderSelected) {
+        // If the previously selected crate was loaded to the tracks table and
+        // selected in the sidebar try to activate that or a sibling
+        if (activateCrate(m_crateTableModel.selectedCrate())) {
+            return;
+        }
+        // probably last clicked crate was deleted, try to
+        // select the stored sibling
+        if (m_prevSiblingCrate.isValid() && activateCrate(m_prevSiblingCrate)) {
+            return;
+        }
+    }
+    selectAndActivate(m_folderHelper.indexFromFolderId(parentFolderId));
 }
 
 void CrateFeature::slotCrateContentChanged(CrateId crateId) {
@@ -935,15 +1072,26 @@ void CrateFeature::slotTrackSelected(TrackId trackId) {
 
     // Set all crates the track is in bold (or if there is no track selected,
     // clear all the bolding).
-    for (TreeItem* pTreeItem : pRootItem->children()) {
-        DEBUG_ASSERT(pTreeItem != nullptr);
-        bool crateContainsSelectedTrack =
-                m_selectedTrackId.isValid() &&
-                std::binary_search(
-                        sortedTrackCrates.begin(),
-                        sortedTrackCrates.end(),
-                        CrateId(pTreeItem->getData()));
-        pTreeItem->setBold(crateContainsSelectedTrack);
+    const std::function<bool(TreeItem*)> updateBold = [&](TreeItem* pTreeItem) {
+        bool containsSelectedTrack = false;
+        if (TrackSetFolderHelper::folderIdFromItem(pTreeItem).isValid()) {
+            const QList<TreeItem*> children = pTreeItem->children();
+            for (TreeItem* pChild : children) {
+                containsSelectedTrack |= updateBold(pChild);
+            }
+        } else {
+            containsSelectedTrack = m_selectedTrackId.isValid() &&
+                    std::binary_search(
+                            sortedTrackCrates.begin(),
+                            sortedTrackCrates.end(),
+                            CrateId(pTreeItem->getData()));
+        }
+        pTreeItem->setBold(containsSelectedTrack);
+        return containsSelectedTrack;
+    };
+    const QList<TreeItem*> topLevelItems = pRootItem->children();
+    for (TreeItem* pTreeItem : topLevelItems) {
+        updateBold(pTreeItem);
     }
 
     pRootItem->setBold(m_selectedTrackId.isValid() && sortedTrackCrates.size() > 0);

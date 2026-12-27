@@ -16,7 +16,8 @@ CrateFeatureHelper::CrateFeatureHelper(
 }
 
 QString CrateFeatureHelper::proposeNameForNewCrate(
-        const QString& initialName) const {
+        const QString& initialName,
+        TrackSetFolderId folderId) const {
     DEBUG_ASSERT(!initialName.isEmpty());
     QString proposedName;
     int suffixCounter = 0;
@@ -28,15 +29,16 @@ QString CrateFeatureHelper::proposeNameForNewCrate(
         } else {
             proposedName = initialName;
         }
-    } while (m_pTrackCollection->crates().readCrateByName(proposedName));
+    } while (m_pTrackCollection->crates().readCrateByName(proposedName, folderId));
     // Found an unused crate name
     return proposedName;
 }
 
-CrateId CrateFeatureHelper::createEmptyCrate() {
+CrateId CrateFeatureHelper::createEmptyCrate(TrackSetFolderId folderId) {
     const QString proposedCrateName =
-            proposeNameForNewCrate(tr("New Crate"));
+            proposeNameForNewCrate(tr("New Crate"), folderId);
     Crate newCrate;
+    newCrate.setFolderId(folderId);
     for (;;) {
         bool ok = false;
         auto newName =
@@ -58,7 +60,7 @@ CrateId CrateFeatureHelper::createEmptyCrate() {
                     tr("A crate cannot have a blank name."));
             continue;
         }
-        if (m_pTrackCollection->crates().readCrateByName(newName)) {
+        if (m_pTrackCollection->crates().readCrateByName(newName, folderId)) {
             QMessageBox::warning(
                     nullptr,
                     tr("Creating Crate Failed"),
@@ -88,11 +90,14 @@ CrateId CrateFeatureHelper::createEmptyCrate() {
 }
 
 CrateId CrateFeatureHelper::duplicateCrate(const Crate& oldCrate) {
+    const TrackSetFolderId folderId = oldCrate.getFolderId();
     const QString proposedCrateName =
             proposeNameForNewCrate(
                     QStringLiteral("%1 %2")
-                            .arg(oldCrate.getName(), tr("copy", "//:")));
+                            .arg(oldCrate.getName(), tr("copy", "//:")),
+                    folderId);
     Crate newCrate;
+    newCrate.setFolderId(folderId);
     for (;;) {
         bool ok = false;
         auto newName =
@@ -114,7 +119,7 @@ CrateId CrateFeatureHelper::duplicateCrate(const Crate& oldCrate) {
                     tr("A crate cannot have a blank name."));
             continue;
         }
-        if (m_pTrackCollection->crates().readCrateByName(newName)) {
+        if (m_pTrackCollection->crates().readCrateByName(newName, folderId)) {
             QMessageBox::warning(
                     nullptr,
                     tr("Duplicating Crate Failed"),

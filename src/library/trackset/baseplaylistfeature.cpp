@@ -73,7 +73,7 @@ void BasePlaylistFeature::initActions() {
     connect(m_pCreatePlaylistAction,
             &QAction::triggered,
             this,
-            &BasePlaylistFeature::slotCreatePlaylist);
+            &BasePlaylistFeature::slotCreatePlaylistInFolder);
 
     m_pRenamePlaylistAction = make_parented<QAction>(tr("Rename"), this);
     connect(m_pRenamePlaylistAction,
@@ -255,6 +255,7 @@ void BasePlaylistFeature::activatePlaylist(int playlistId) {
 void BasePlaylistFeature::renameItem(const QModelIndex& index) {
     m_lastRightClickedIndex = index;
     slotRenamePlaylist();
+    m_lastRightClickedIndex = QModelIndex();
 }
 
 void BasePlaylistFeature::slotRenamePlaylist() {
@@ -270,6 +271,7 @@ void BasePlaylistFeature::slotRenamePlaylist() {
                  << oldName << "is locked.";
         return;
     }
+    const TrackSetFolderId folderId = destinationFolderId();
     QString newName;
     bool validNameGiven = false;
 
@@ -286,7 +288,7 @@ void BasePlaylistFeature::slotRenamePlaylist() {
             return;
         }
 
-        int existingId = m_playlistDao.getPlaylistIdFromName(newName);
+        int existingId = m_playlistDao.getPlaylistIdFromName(newName, folderId);
 
         if (existingId != kInvalidPlaylistId) {
             QMessageBox::warning(nullptr,
@@ -310,6 +312,7 @@ void BasePlaylistFeature::slotDuplicatePlaylist() {
         return;
     }
 
+    const TrackSetFolderId folderId = destinationFolderId();
     QString oldName = m_playlistDao.getPlaylistName(oldPlaylistId);
 
     QString name;
@@ -329,7 +332,7 @@ void BasePlaylistFeature::slotDuplicatePlaylist() {
             return;
         }
 
-        int existingId = m_playlistDao.getPlaylistIdFromName(name);
+        int existingId = m_playlistDao.getPlaylistIdFromName(name, folderId);
 
         if (existingId != kInvalidPlaylistId) {
             QMessageBox::warning(nullptr,
@@ -344,7 +347,8 @@ void BasePlaylistFeature::slotDuplicatePlaylist() {
         }
     }
 
-    int newPlaylistId = m_playlistDao.createPlaylist(name);
+    int newPlaylistId = m_playlistDao.createPlaylist(
+            name, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
 
     if (newPlaylistId != kInvalidPlaylistId) {
         m_playlistDao.copyPlaylistTracks(oldPlaylistId, newPlaylistId);
@@ -364,6 +368,12 @@ void BasePlaylistFeature::slotTogglePlaylistLock() {
 }
 
 void BasePlaylistFeature::slotCreatePlaylist() {
+    m_lastRightClickedIndex = QModelIndex();
+    slotCreatePlaylistInFolder();
+}
+
+void BasePlaylistFeature::slotCreatePlaylistInFolder() {
+    const TrackSetFolderId folderId = destinationFolderId();
     QString name;
     bool validNameGiven = false;
 
@@ -380,7 +390,7 @@ void BasePlaylistFeature::slotCreatePlaylist() {
             return;
         }
 
-        int existingId = m_playlistDao.getPlaylistIdFromName(name);
+        int existingId = m_playlistDao.getPlaylistIdFromName(name, folderId);
 
         if (existingId != kInvalidPlaylistId) {
             QMessageBox::warning(nullptr,
@@ -395,7 +405,8 @@ void BasePlaylistFeature::slotCreatePlaylist() {
         }
     }
 
-    int playlistId = m_playlistDao.createPlaylist(name);
+    int playlistId = m_playlistDao.createPlaylist(
+            name, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
 
     if (playlistId == kInvalidPlaylistId) {
         QMessageBox::warning(nullptr,
@@ -425,6 +436,7 @@ int BasePlaylistFeature::getSiblingPlaylistIdOf(QModelIndex& start) {
 void BasePlaylistFeature::deleteItem(const QModelIndex& index) {
     m_lastRightClickedIndex = index;
     slotDeletePlaylist();
+    m_lastRightClickedIndex = QModelIndex();
 }
 
 void BasePlaylistFeature::slotDeletePlaylist() {
@@ -563,6 +575,7 @@ void BasePlaylistFeature::slotCreateImportPlaylist() {
     m_pConfig->set(kConfigKeyLastImportExportPlaylistDirectory,
             ConfigValue(fileDirectory.absoluteDir().canonicalPath()));
 
+    const TrackSetFolderId folderId = destinationFolderId();
     int lastPlaylistId = kInvalidPlaylistId;
 
     // For each selected element create a different playlist.
@@ -574,12 +587,13 @@ void BasePlaylistFeature::slotCreateImportPlaylist() {
         // Check if there already is a playlist by that name. If yes, add
         // increasing suffix (1++) until we find an unused name.
         int i = 1;
-        while (m_playlistDao.getPlaylistIdFromName(name) != kInvalidPlaylistId) {
+        while (m_playlistDao.getPlaylistIdFromName(name, folderId) != kInvalidPlaylistId) {
             name = baseName + QChar(' ') + QString::number(i);
             ++i;
         }
 
-        lastPlaylistId = m_playlistDao.createPlaylist(name);
+        lastPlaylistId = m_playlistDao.createPlaylist(
+                name, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
         if (lastPlaylistId == kInvalidPlaylistId) {
             QMessageBox::warning(nullptr,
                     tr("Playlist Creation Failed"),
@@ -828,42 +842,33 @@ void BasePlaylistFeature::updateChildModel(const QSet<int>& playlistIds) {
         return;
     }
 
-    int id = kInvalidPlaylistId;
-    QString label;
-    bool ok = false;
-
-    for (int row = 0; row < m_pSidebarModel->rowCount(); ++row) {
-        QModelIndex index = m_pSidebarModel->index(row, 0);
-        TreeItem* pRawTreeItem = m_pSidebarModel->getItem(index);
-        VERIFY_OR_DEBUG_ASSERT(pRawTreeItem != nullptr) {
-            continue;
-        }
-        gsl::strict_not_null<TreeItem*> pTreeItem{pRawTreeItem};
-        if (pTreeItem->hasChildren()) {
-            for (TreeItem* pRawChild : pTreeItem->children()) {
-                VERIFY_OR_DEBUG_ASSERT(pRawChild != nullptr) {
-                    continue;
-                }
-                gsl::strict_not_null<TreeItem*> pChild{pRawChild};
-                id = pChild->getData().toInt(&ok);
-                if (ok && id != kInvalidPlaylistId && playlistIds.contains(id)) {
-                    label = fetchPlaylistLabel(id);
-                    pChild->setLabel(label);
-                    decorateChild(pChild, id);
-                    markTreeItem(pChild);
-                }
-            }
-        } else {
-            id = pTreeItem->getData().toInt(&ok);
-            if (ok && id != kInvalidPlaylistId && playlistIds.contains(id)) {
-                label = fetchPlaylistLabel(id);
-                pTreeItem->setLabel(label);
-                decorateChild(pTreeItem, id);
-                markTreeItem(pTreeItem);
-            }
-        }
+    updateTreeItems(m_pSidebarModel->getRootItem(), playlistIds);
+    const QList<TreeItem*> topLevelItems = m_pSidebarModel->getRootItem()->children();
+    for (TreeItem* pTreeItem : topLevelItems) {
+        markTreeItem(pTreeItem);
     }
     m_pSidebarModel->triggerRepaint();
+}
+
+void BasePlaylistFeature::updateTreeItems(
+        TreeItem* pParent, const QSet<int>& playlistIds) {
+    const QList<TreeItem*> children = pParent->children();
+    for (TreeItem* pRawChild : children) {
+        VERIFY_OR_DEBUG_ASSERT(pRawChild != nullptr) {
+            continue;
+        }
+        if (pRawChild->hasChildren()) {
+            updateTreeItems(pRawChild, playlistIds);
+            continue;
+        }
+        gsl::strict_not_null<TreeItem*> pChild{pRawChild};
+        bool ok = false;
+        const int id = pChild->getData().toInt(&ok);
+        if (ok && id != kInvalidPlaylistId && playlistIds.contains(id)) {
+            pChild->setLabel(fetchPlaylistLabel(id));
+            decorateChild(pChild, id);
+        }
+    }
 }
 
 /// Clears the child model dynamically, but the invisible root item remains

@@ -26,13 +26,16 @@ const QString kLastDirConfigItemName = QStringLiteral("LastLibraryExportDirector
 
 void populateCrates(
         QListWidget* pListWidget,
-        const TrackCollection& trackCollection) {
+        TrackCollection& trackCollection) {
     // Populate list of crates.
     CrateSelectResult crates = trackCollection.crates().selectCrates();
     Crate crate;
+    const TrackSetFolderPaths paths =
+            trackCollection.trackSetFolders().paths(TrackSetType::Crate);
     pListWidget->clear();
     while (crates.populateNext(&crate)) {
-        auto pItem = std::make_unique<QListWidgetItem>(crate.getName());
+        auto pItem = std::make_unique<QListWidgetItem>(
+                paths.fullName(crate.getFolderId(), crate.getName()));
         pItem->setData(Qt::UserRole, crate.getId().toVariant());
         pListWidget->addItem(pItem.release());
     }
@@ -40,10 +43,8 @@ void populateCrates(
 
 void populatePlaylists(
         QListWidget* pListWidget,
-        TrackCollection& trackCollection) {
-    const auto playlistIdAndNamePairs =
-            trackCollection.getPlaylistDAO().getPlaylists(
-                    PlaylistDAO::PLHT_NOT_HIDDEN);
+        const TrackCollection& trackCollection) {
+    const auto playlistIdAndNamePairs = trackCollection.getPlaylistPaths();
     pListWidget->clear();
     for (const auto& [playlistId, playlistName] : playlistIdAndNamePairs) {
         auto pItem = std::make_unique<QListWidgetItem>(playlistName);

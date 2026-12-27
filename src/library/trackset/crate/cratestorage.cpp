@@ -102,6 +102,7 @@ QString joinSqlStringList(const QList<TrackId>& trackIds) {
 CrateQueryFields::CrateQueryFields(const FwdSqlQuery& query)
         : m_iId(query.fieldIndex(CRATETABLE_ID)),
           m_iName(query.fieldIndex(CRATETABLE_NAME)),
+          m_iFolderId(query.fieldIndex(CRATETABLE_FOLDERID)),
           m_iLocked(query.fieldIndex(CRATETABLE_LOCKED)),
           m_iAutoDjSource(query.fieldIndex(CRATETABLE_AUTODJ_SOURCE)) {
 }
@@ -111,6 +112,7 @@ void CrateQueryFields::populateFromQuery(
         Crate* pCrate) const {
     pCrate->setId(getId(query));
     pCrate->setName(getName(query));
+    pCrate->setFolderId(getFolderId(query));
     pCrate->setLocked(isLocked(query));
     pCrate->setAutoDjSource(isAutoDjSource(query));
 }
@@ -270,11 +272,13 @@ bool CrateStorage::readCrateById(CrateId id, Crate* pCrate) const {
     return false;
 }
 
-bool CrateStorage::readCrateByName(const QString& name, Crate* pCrate) const {
+bool CrateStorage::readCrateByName(
+        const QString& name, TrackSetFolderId folderId, Crate* pCrate) const {
     FwdSqlQuery query(m_database,
-            QStringLiteral("SELECT * FROM %1 WHERE %2=:name")
-                    .arg(CRATE_TABLE, CRATETABLE_NAME));
+            QStringLiteral("SELECT * FROM %1 WHERE %2=:name AND %3 IS :folderId")
+                    .arg(CRATE_TABLE, CRATETABLE_NAME, CRATETABLE_FOLDERID));
     query.bindValue(":name", name);
+    query.bindValue(":folderId", folderId.toVariantOrNull());
     if (query.execPrepared()) {
         CrateSelectResult crates(std::move(query));
         if ((pCrate != nullptr) ? crates.populateNext(pCrate) : crates.next()) {
@@ -570,16 +574,18 @@ bool CrateStorage::onInsertingCrate(
     }
     FwdSqlQuery query(m_database,
             QStringLiteral(
-                    "INSERT INTO %1 (%2,%3,%4) "
-                    "VALUES (:name,:locked,:autoDjSource)")
+                    "INSERT INTO %1 (%2,%3,%4,%5) "
+                    "VALUES (:name,:folderId,:locked,:autoDjSource)")
                     .arg(
                             CRATE_TABLE,
                             CRATETABLE_NAME,
+                            CRATETABLE_FOLDERID,
                             CRATETABLE_LOCKED,
                             CRATETABLE_AUTODJ_SOURCE));
     VERIFY_OR_DEBUG_ASSERT(query.isPrepared()) {
         return false;
     }
+    query.bindValue(":folderId", crate.getFolderId().toVariantOrNull());
     CrateQueryBinder queryBinder(query);
     queryBinder.bindName(":name", crate);
     queryBinder.bindLocked(":locked", crate);

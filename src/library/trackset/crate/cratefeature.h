@@ -9,6 +9,7 @@
 #include "library/trackset/basetracksetfeature.h"
 #include "library/trackset/crate/crate.h"
 #include "library/trackset/crate/cratetablemodel.h"
+#include "library/trackset/tracksetfolderhelper.h"
 #include "preferences/usersettings.h"
 #include "track/trackid.h"
 #include "util/parented_ptr.h"
@@ -30,9 +31,11 @@ class CrateFeature : public BaseTrackSetFeature {
 
     QVariant title() override;
 
+    bool dropAccept(const QList<QUrl>& urls, QObject* pSource) override;
     bool dropAcceptChild(const QModelIndex& index,
             const QList<QUrl>& urls,
             QObject* pSource) override;
+    bool dragMoveAccept(const QList<QUrl>& urls) override;
     bool dragMoveAcceptChild(const QModelIndex& index, const QList<QUrl>& urls) override;
 
     void bindLibraryWidget(WLibrary* libraryWidget,
@@ -57,6 +60,8 @@ class CrateFeature : public BaseTrackSetFeature {
 #endif
 
   private slots:
+    void slotCreateCrateInFolder();
+    void slotFoldersChanged(TrackSetType type);
     void slotDeleteCrate();
     void slotRenameCrate();
     void slotDuplicateCrate();
@@ -89,7 +94,10 @@ class CrateFeature : public BaseTrackSetFeature {
             TreeItem* pTreeItem,
             const CrateSummary& crateSummary) const;
 
-    QModelIndex rebuildChildModel(CrateId selectedCrateId = CrateId());
+    void rebuildChildModel();
+    void rebuildChildModelAndRestoreSelection();
+    void refreshSelectedFolder(const QSet<CrateId>& updatedCrateIds);
+    QList<CrateId> crateIdsInFolder(const QModelIndex& index) const;
     void updateChildModel(const QSet<CrateId>& updatedCrateIds);
 
     CrateId crateIdFromIndex(const QModelIndex& index) const;
@@ -105,6 +113,7 @@ class CrateFeature : public BaseTrackSetFeature {
     TrackCollection* const m_pTrackCollection;
 
     CrateTableModel m_crateTableModel;
+    TrackSetFolderHelper m_folderHelper;
 
     // Stores the id of a crate in the sidebar that is adjacent to the crate(crateId).
     void storePrevSiblingCrateId(CrateId crateId);
@@ -116,6 +125,10 @@ class CrateFeature : public BaseTrackSetFeature {
     TrackId m_selectedTrackId;
 
     parented_ptr<QAction> m_pCreateCrateAction;
+    parented_ptr<QAction> m_pCreateFolderAction;
+    parented_ptr<QAction> m_pRenameFolderAction;
+    parented_ptr<QAction> m_pDeleteFolderAction;
+    parented_ptr<QAction> m_pAnalyzeFolderAction;
     parented_ptr<QAction> m_pDeleteCrateAction;
     parented_ptr<QAction> m_pRenameCrateAction;
     parented_ptr<QAction> m_pLockCrateAction;

@@ -3,6 +3,7 @@
 #include <QObject>
 
 #include "library/trackset/crate/crateid.h"
+#include "library/trackset/tracksetfolder.h"
 #include "preferences/usersettings.h"
 
 class TrackCollection;
@@ -17,12 +18,13 @@ class CrateFeatureHelper : public QObject {
             UserSettingsPointer pConfig);
     ~CrateFeatureHelper() override = default;
 
-    CrateId createEmptyCrate();
+    CrateId createEmptyCrate(TrackSetFolderId folderId = TrackSetFolderId());
     CrateId duplicateCrate(const Crate& oldCrate);
 
   private:
     QString proposeNameForNewCrate(
-            const QString& initialName = QString()) const;
+            const QString& initialName,
+            TrackSetFolderId folderId) const;
 
     TrackCollection* m_pTrackCollection;
 

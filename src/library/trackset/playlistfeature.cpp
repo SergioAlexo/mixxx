@@ -28,7 +28,8 @@ PlaylistFeature::PlaylistFeature(Library* pLibrary, UserSettingsPointer pConfig)
                           "mixxx.db.model.playlist"),
                   QStringLiteral("PLAYLISTHOME"),
                   QStringLiteral("playlist"),
-                  QStringLiteral("PlaylistsCountsDurations")) {
+                  QStringLiteral("PlaylistsCountsDurations")),
+          m_folderHelper(nullptr, pLibrary, m_pSidebarModel, TrackSetType::Playlist) {
     // construct child model
     std::unique_ptr<TreeItem> pRootItem = TreeItem::newRoot(this);
     m_pSidebarModel->setRootItem(std::move(pRootItem));
@@ -45,6 +46,34 @@ PlaylistFeature::PlaylistFeature(Library* pLibrary, UserSettingsPointer pConfig)
             &QAction::triggered,
             this,
             &PlaylistFeature::slotOrderTracksByCurrentPosition);
+
+    m_pCreateFolderAction = make_parented<QAction>(tr("Create New Folder"), this);
+    connect(m_pCreateFolderAction, &QAction::triggered, this, [this] {
+        m_folderHelper.createFolder(destinationFolderId());
+    });
+    m_pRenameFolderAction = make_parented<QAction>(tr("Rename"), this);
+    connect(m_pRenameFolderAction, &QAction::triggered, this, [this] {
+        m_folderHelper.renameFolder(
+                TrackSetFolderHelper::folderIdFromIndex(m_lastRightClickedIndex));
+    });
+    m_pDeleteFolderAction = make_parented<QAction>(tr("Remove"), this);
+    connect(m_pDeleteFolderAction, &QAction::triggered, this, [this] {
+        m_folderHelper.deleteFolder(
+                TrackSetFolderHelper::folderIdFromIndex(m_lastRightClickedIndex));
+    });
+    m_pAnalyzeFolderAction = make_parented<QAction>(tr("Analyze entire Folder"), this);
+    connect(m_pAnalyzeFolderAction, &QAction::triggered, this, [this] {
+        QList<AnalyzerScheduledTrack> tracks;
+        const QList<TrackId> trackIds = trackIdsInFolder(m_lastRightClickedIndex);
+        for (const TrackId& trackId : trackIds) {
+            tracks.append(trackId);
+        }
+        emit analyzeTracks(tracks);
+    });
+    connect(&pLibrary->trackCollectionManager()->internalCollection()->trackSetFolders(),
+            &TrackSetFolderStorage::foldersChanged,
+            this,
+            &PlaylistFeature::slotFoldersChanged);
 
     m_pUnlockPlaylistsAction =
             make_parented<QAction>(tr("Unlock all playlists"), this);
@@ -69,6 +98,7 @@ void PlaylistFeature::onRightClick(const QPoint& globalPos) {
     m_lastRightClickedIndex = QModelIndex();
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreatePlaylistAction);
+    menu.addAction(m_pCreateFolderAction);
     menu.addSeparator();
     menu.addAction(m_pUnlockPlaylistsAction);
     menu.addAction(m_pDeleteAllUnlockedPlaylistsAction);
@@ -85,6 +115,26 @@ void PlaylistFeature::onRightClickChild(
         const QPoint& globalPos, const QModelIndex& index) {
     //Save the model index so we can get it in the action slots...
     m_lastRightClickedIndex = index;
+    if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
+        QMenu menu(m_pSidebarWidget);
+        menu.addAction(m_pCreatePlaylistAction);
+        menu.addAction(m_pCreateFolderAction);
+        menu.addSeparator();
+        menu.addAction(m_pRenameFolderAction);
+        menu.addAction(m_pDeleteFolderAction);
+        m_folderHelper.addMoveMenu(&menu, index);
+        menu.addSeparator();
+        menu.addAction(m_pAddToAutoDJAction);
+        menu.addAction(m_pAddToAutoDJTopAction);
+        menu.addAction(m_pAddToAutoDJReplaceAction);
+        menu.addSeparator();
+        menu.addAction(m_pAnalyzeFolderAction);
+        menu.addSeparator();
+        menu.addAction(m_pCreateImportPlaylistAction);
+        menu.exec(globalPos);
+        m_lastRightClickedIndex = QModelIndex();
+        return;
+    }
     int playlistId = playlistIdFromIndex(index);
 
     bool locked = m_playlistDao.isPlaylistLocked(playlistId);
@@ -99,6 +149,7 @@ void PlaylistFeature::onRightClickChild(
 
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreatePlaylistAction);
+    menu.addAction(m_pCreateFolderAction);
     menu.addSeparator();
     // TODO If playlist is selected and has more than one track selected
     // show "Shuffle selected tracks", else show "Shuffle playlist"?
@@ -109,6 +160,7 @@ void PlaylistFeature::onRightClickChild(
     menu.addAction(m_pDuplicatePlaylistAction);
     menu.addAction(m_pDeletePlaylistAction);
     menu.addAction(m_pLockPlaylistAction);
+    m_folderHelper.addMoveMenu(&menu, index);
     menu.addSeparator();
     menu.addAction(m_pAddToAutoDJAction);
     menu.addAction(m_pAddToAutoDJTopAction);
@@ -123,10 +175,100 @@ void PlaylistFeature::onRightClickChild(
     menu.addAction(m_pExportPlaylistToEngineAction);
 #endif
     menu.exec(globalPos);
+    m_lastRightClickedIndex = QModelIndex();
+}
+
+void PlaylistFeature::bindSidebarWidget(WLibrarySidebar* pSidebarWidget) {
+    BasePlaylistFeature::bindSidebarWidget(pSidebarWidget);
+    m_folderHelper.setSidebarWidget(pSidebarWidget);
+}
+
+void PlaylistFeature::activateChild(const QModelIndex& index) {
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (!folderId.isValid()) {
+        BasePlaylistFeature::activateChild(index);
+        return;
+    }
+    m_lastClickedIndex = index;
+    m_lastRightClickedIndex = QModelIndex();
+    emit saveModelState();
+    m_folderHelper.tableModel()->selectFolder(folderId);
+    emit showTrackModel(m_folderHelper.tableModel());
+    emit enableCoverArtDisplay(true);
+}
+
+void PlaylistFeature::renameItem(const QModelIndex& index) {
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (folderId.isValid()) {
+        m_folderHelper.renameFolder(folderId);
+    } else {
+        BasePlaylistFeature::renameItem(index);
+    }
+}
+
+void PlaylistFeature::deleteItem(const QModelIndex& index) {
+    const TrackSetFolderId folderId = TrackSetFolderHelper::folderIdFromIndex(index);
+    if (folderId.isValid()) {
+        m_folderHelper.deleteFolder(folderId);
+    } else {
+        BasePlaylistFeature::deleteItem(index);
+    }
+}
+
+TrackSetFolderId PlaylistFeature::destinationFolderId() const {
+    return m_folderHelper.destinationFromIndex(m_lastRightClickedIndex);
+}
+
+QList<TrackId> PlaylistFeature::trackIdsInFolder(const QModelIndex& index) const {
+    QList<TrackId> trackIds;
+    QSet<TrackId> visitedTrackIds;
+    TrackSetFolderHelper::forEachDescendant(
+            m_pSidebarModel->getItem(index), [&](TreeItem* pItem) {
+                bool ok = false;
+                const int playlistId = pItem->getData().toInt(&ok);
+                if (!ok) {
+                    return;
+                }
+                const QList<TrackId> playlistTrackIds =
+                        m_playlistDao.getTrackIdsInPlaylistOrder(playlistId);
+                for (const TrackId& trackId : playlistTrackIds) {
+                    if (!visitedTrackIds.contains(trackId)) {
+                        visitedTrackIds.insert(trackId);
+                        trackIds.append(trackId);
+                    }
+                }
+            });
+    return trackIds;
+}
+
+void PlaylistFeature::addToAutoDJ(PlaylistDAO::AutoDJSendLoc loc) {
+    if (!TrackSetFolderHelper::folderIdFromIndex(m_lastRightClickedIndex).isValid()) {
+        BasePlaylistFeature::addToAutoDJ(loc);
+        return;
+    }
+    const QList<TrackId> trackIds = trackIdsInFolder(m_lastRightClickedIndex);
+    if (!trackIds.isEmpty()) {
+        m_playlistDao.addTracksToAutoDJQueue(trackIds, loc);
+    }
+}
+
+bool PlaylistFeature::dropAccept(const QList<QUrl>& urls, QObject* pSource) {
+    return pSource && m_folderHelper.moveLater(urls, TrackSetFolderId());
+}
+
+bool PlaylistFeature::dragMoveAccept(const QList<QUrl>& urls) {
+    return m_folderHelper.canMove(urls, TrackSetFolderId());
 }
 
 bool PlaylistFeature::dropAcceptChild(
         const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource) {
+    if (pSource &&
+            m_folderHelper.moveLater(urls, m_folderHelper.destinationFromIndex(index))) {
+        return true;
+    }
+    if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
+        return false;
+    }
     int playlistId = playlistIdFromIndex(index);
     VERIFY_OR_DEBUG_ASSERT(playlistId != kInvalidPlaylistId) {
         return false;
@@ -153,6 +295,9 @@ bool PlaylistFeature::dropAcceptChild(
 }
 
 bool PlaylistFeature::dragMoveAcceptChild(const QModelIndex& index, const QList<QUrl>& urls) {
+    if (m_folderHelper.canMove(urls, m_folderHelper.destinationFromIndex(index))) {
+        return true;
+    }
     int playlistId = playlistIdFromIndex(index);
     if (playlistId == kInvalidPlaylistId) {
         return false;
@@ -174,6 +319,7 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
             "AS SELECT "
             "  Playlists.id AS id, "
             "  Playlists.name AS name, "
+            "  Playlists.folder_id AS folder_id, "
             "  LOWER(Playlists.name) AS sort_name, "
             "  COUNT(case library.mixxx_deleted when 0 then 1 else null end) "
             "    AS count, "
@@ -207,6 +353,7 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
     QSqlRecord record = playlistTableModel.record();
     int nameColumn = record.indexOf("name");
     int idColumn = record.indexOf("id");
+    int folderIdColumn = record.indexOf("folder_id");
     int countColumn = record.indexOf("count");
     int durationColumn = record.indexOf("durationSeconds");
 
@@ -230,6 +377,11 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
         BasePlaylistFeature::IdAndLabel idAndLabel;
         idAndLabel.id = id;
         idAndLabel.label = createPlaylistLabel(name, count, duration);
+        const QVariant folderId = playlistTableModel.data(
+                playlistTableModel.index(row, folderIdColumn));
+        if (!folderId.isNull()) {
+            idAndLabel.folderId = TrackSetFolderId(folderId);
+        }
         playlistLabels.append(idAndLabel);
     }
     return playlistLabels;
@@ -343,37 +495,23 @@ void PlaylistFeature::slotDeleteAllUnlockedPlaylists() {
 /// @param selectedId entry which should be selected
 QModelIndex PlaylistFeature::constructChildModel(int selectedId) {
     // qDebug() << "PlaylistFeature::constructChildModel() id:" << selectedId;
-    std::vector<std::unique_ptr<TreeItem>> childrenToAdd;
-    int selectedRow = -1;
-
-    int row = 0;
+    std::vector<TrackSetFolderHelper::Entry> entries;
     const QList<IdAndLabel> playlistLabels = createPlaylistLabels();
     for (const auto& idAndLabel : playlistLabels) {
-        int playlistId = idAndLabel.id;
-        QString playlistLabel = idAndLabel.label;
-
-        if (selectedId == playlistId) {
-            // save index for selection
-            selectedRow = row;
-        }
-
-        // Create the TreeItem whose parent is the invisible root item
-        auto pItem = std::make_unique<TreeItem>(playlistLabel, playlistId);
+        auto pItem = std::make_unique<TreeItem>(idAndLabel.label, idAndLabel.id);
         gsl::strict_not_null<TreeItem*> pStrictItem{pItem.get()};
-        pStrictItem->setBold(m_playlistIdsOfSelectedTrack.contains(playlistId));
-
-        decorateChild(pStrictItem, playlistId);
-        childrenToAdd.push_back(std::move(pItem));
-
-        ++row;
+        decorateChild(pStrictItem, idAndLabel.id);
+        entries.push_back({std::move(pItem), idAndLabel.id, idAndLabel.folderId});
     }
+    m_lastClickedIndex = QModelIndex();
+    m_lastRightClickedIndex = QModelIndex();
+    m_folderHelper.rebuildSidebarModel(std::move(entries));
+    slotTrackSelected(m_selectedTrackId);
 
-    // Append all the newly created TreeItems in a dynamic way to the childmodel
-    m_pSidebarModel->insertTreeItemRows(std::move(childrenToAdd), 0);
-    if (selectedRow == -1) {
+    if (selectedId == kInvalidPlaylistId) {
         return QModelIndex();
     }
-    return m_pSidebarModel->index(selectedRow, 0);
+    return indexFromPlaylistId(selectedId);
 }
 
 void PlaylistFeature::decorateChild(gsl::strict_not_null<TreeItem*> item, int playlistId) {
@@ -393,26 +531,38 @@ void PlaylistFeature::slotPlaylistTableChanged(int playlistId) {
         return;
     }
 
+    rebuildChildModel(type == PlaylistDAO::PLHT_UNKNOWN ? playlistId : kInvalidPlaylistId);
+}
+
+void PlaylistFeature::slotFoldersChanged(TrackSetType type) {
+    if (type == TrackSetType::Playlist) {
+        rebuildChildModel(kInvalidPlaylistId);
+    }
+}
+
+void PlaylistFeature::rebuildChildModel(int deletedPlaylistId) {
     // Store current selection
+    const bool childSelected = isChildIndexSelectedInSidebar(m_lastClickedIndex);
     int selectedPlaylistId = kInvalidPlaylistId;
-    if (isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
-        if (playlistId == playlistIdFromIndex(m_lastClickedIndex) &&
-                type == PlaylistDAO::PLHT_UNKNOWN) {
+    TrackSetFolderId selectedFolderId;
+    if (childSelected) {
+        selectedFolderId = TrackSetFolderHelper::folderIdFromIndex(m_lastClickedIndex);
+        selectedPlaylistId = playlistIdFromIndex(m_lastClickedIndex);
+        if (selectedPlaylistId != kInvalidPlaylistId &&
+                selectedPlaylistId == deletedPlaylistId) {
             // if the selected playlist was deleted, find a sibling to select
             selectedPlaylistId = getSiblingPlaylistIdOf(m_lastClickedIndex);
-        } else {
-            // just restore the current selection
-            selectedPlaylistId = playlistIdFromIndex(m_lastClickedIndex);
+            if (selectedPlaylistId == kInvalidPlaylistId) {
+                selectedFolderId = m_folderHelper.destinationFromIndex(m_lastClickedIndex);
+            }
         }
     }
 
-    clearChildModel();
     QModelIndex newIndex = constructChildModel(selectedPlaylistId);
-    if (selectedPlaylistId != kInvalidPlaylistId && newIndex.isValid()) {
-        // If a child index was selected and we got a new valid index select that.
-        // Else (root item was selected or for some reason no index could be created)
-        // there's nothing to do: either no child was selected earlier, or the root
-        // was selected and will remain selected after the child model was rebuilt.
+    if (selectedFolderId.isValid()) {
+        newIndex = m_folderHelper.indexFromFolderId(selectedFolderId);
+    }
+    if (childSelected) {
         selectAndActivate(newIndex);
     }
 }
@@ -429,6 +579,20 @@ void PlaylistFeature::slotPlaylistContentOrLockChanged(const QSet<int>& playlist
     // tracks have been dropped on sidebar items
     m_playlistDao.getPlaylistsTrackIsIn(m_selectedTrackId, &m_playlistIdsOfSelectedTrack);
     updateChildModel(idsToBeUpdated);
+
+    if (TrackSetFolderHelper::folderIdFromIndex(m_lastClickedIndex).isValid() &&
+            isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
+        bool folderChanged = false;
+        TrackSetFolderHelper::forEachDescendant(
+                m_pSidebarModel->getItem(m_lastClickedIndex), [&](TreeItem* pItem) {
+                    bool ok = false;
+                    const int playlistId = pItem->getData().toInt(&ok);
+                    folderChanged |= ok && idsToBeUpdated.contains(playlistId);
+                });
+        if (folderChanged) {
+            m_folderHelper.tableModel()->select();
+        }
+    }
 }
 
 void PlaylistFeature::slotPlaylistTableRenamed(int playlistId, const QString&) {

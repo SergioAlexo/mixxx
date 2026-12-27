@@ -4,6 +4,7 @@
 #include <QSet>
 
 #include "library/trackset/crate/crateid.h"
+#include "library/trackset/tracksetfolder.h"
 #include "track/trackid.h"
 #include "util/db/fwdsqlqueryselectresult.h"
 #include "util/db/sqlstorage.h"
@@ -25,6 +26,10 @@ class CrateQueryFields {
     QString getName(const FwdSqlQuery& query) const {
         return query.fieldValue(m_iName).toString();
     }
+    TrackSetFolderId getFolderId(const FwdSqlQuery& query) const {
+        const QVariant folderId = query.fieldValue(m_iFolderId);
+        return folderId.isNull() ? TrackSetFolderId() : TrackSetFolderId(folderId);
+    }
     bool isLocked(const FwdSqlQuery& query) const {
         return query.fieldValueBoolean(m_iLocked);
     }
@@ -39,6 +44,7 @@ class CrateQueryFields {
   private:
     DbFieldIndex m_iId;
     DbFieldIndex m_iName;
+    DbFieldIndex m_iFolderId;
     DbFieldIndex m_iLocked;
     DbFieldIndex m_iAutoDjSource;
 };
@@ -274,6 +280,7 @@ class CrateStorage : public virtual /*implements*/ SqlStorage {
             Crate* pCrate = nullptr) const;
     bool readCrateByName(
             const QString& name,
+            TrackSetFolderId folderId = TrackSetFolderId(),
             Crate* pCrate = nullptr) const;
 
     // The following list results are ordered by crate name:
