@@ -379,10 +379,8 @@ class TrackSetFolderSidebarTest : public MixxxDbTest, SoundSourceProviderRegistr
                 modifiers,
                 clickPosition(index));
     }
-    /// Triggers an action of the context menu and enters a name in the dialog
-    void moveToNewFolder(const QStringList& path,
-            const QString& actionText,
-            const QString& folderName) {
+    /// Triggers an action of the context menu
+    void triggerMenuAction(const QStringList& path, const QString& actionText) {
         const QPoint pos = clickPosition(find(path));
         bool triggered = false;
         QTimer::singleShot(0, m_pSidebar.get(), [&] {
@@ -392,13 +390,6 @@ class TrackSetFolderSidebarTest : public MixxxDbTest, SoundSourceProviderRegistr
             for (QAction* pAction : actions) {
                 if (pAction->text() == actionText) {
                     triggered = true;
-                    QTimer::singleShot(0, m_pSidebar.get(), [&] {
-                        auto* pDialog = qobject_cast<QInputDialog*>(
-                                QApplication::activeModalWidget());
-                        ASSERT_NE(nullptr, pDialog);
-                        pDialog->setTextValue(folderName);
-                        pDialog->accept();
-                    });
                     pAction->trigger();
                     break;
                 }
@@ -410,6 +401,22 @@ class TrackSetFolderSidebarTest : public MixxxDbTest, SoundSourceProviderRegistr
                 m_pSidebar->viewport()->mapToGlobal(pos));
         m_pSidebar->contextMenuEvent(&event);
         EXPECT_TRUE(triggered) << qPrintable(actionText);
+    }
+    void moveToNewFolder(const QStringList& path,
+            const QString& actionText,
+            const QString& folderName) {
+        // Runs after the menu action has opened the dialog
+        QTimer timer;
+        QObject::connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* pDialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (pDialog) {
+                timer.stop();
+                pDialog->setTextValue(folderName);
+                pDialog->accept();
+            }
+        });
+        timer.start(1);
+        triggerMenuAction(path, actionText);
     }
     void testMultiSelection(TrackSetType type, const QString& root);
 
@@ -570,6 +577,27 @@ void TrackSetFolderSidebarTest::testMultiSelection(
     moveToNewFolder({root, "item51"}, "Move to New Folder", "single");
     EXPECT_TRUE(find({root, "single", "item51"}).isValid());
     EXPECT_FALSE(m_pSidebar->isExpanded(find({root, "single"})));
+
+    // Unpacking keeps the contents, including subfolders
+    click({root, "new"});
+    triggerMenuAction({root, "new"}, "Unpack Folder");
+    EXPECT_FALSE(find({root, "new"}).isValid());
+    EXPECT_TRUE(find({root, "a", "nested"}).isValid());
+    EXPECT_TRUE(find({root, "item10"}).isValid());
+    EXPECT_TRUE(find({root, "item50"}).isValid());
+
+    // Unpack multiple folders, other selected items are not affected
+    m_pSidebar->collapse(find({root, "a"}));
+    click({root, "a"});
+    click({root, "single"}, Qt::ControlModifier);
+    click({root, "item10"}, Qt::ControlModifier);
+    triggerMenuAction({root, "a"}, "Unpack 2 Folders");
+    EXPECT_FALSE(find({root, "a"}).isValid());
+    EXPECT_FALSE(find({root, "single"}).isValid());
+    EXPECT_TRUE(find({root, "nested"}).isValid());
+    EXPECT_TRUE(find({root, "item51"}).isValid());
+    EXPECT_TRUE(find({root, "item10"}).isValid());
+    EXPECT_TRUE(find({root, "b"}).isValid());
 }
 
 TEST_F(TrackSetFolderSidebarTest, MultiSelectionPlaylists) {

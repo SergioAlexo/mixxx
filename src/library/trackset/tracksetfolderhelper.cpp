@@ -328,6 +328,23 @@ void TrackSetFolderHelper::addMoveActions(
         addDestination(paths.path(folder.id), folder.id);
     }
     pMoveMenu->setEnabled(!pMoveMenu->isEmpty());
+
+    QList<TrackSetFolderId> folderIds;
+    for (const QUrl& url : urls) {
+        const int folderId = idFromUrl(url, kFolderKind);
+        if (folderId >= 0) {
+            folderIds.append(TrackSetFolderId(QVariant(folderId)));
+        }
+    }
+    if (folderIds.isEmpty()) {
+        return;
+    }
+    QAction* pUnpackAction = pMenu->addAction(folderIds.size() == 1
+                    ? tr("Unpack Folder")
+                    : tr("Unpack %1 Folders").arg(folderIds.size()));
+    connect(pUnpackAction, &QAction::triggered, this, [this, folderIds] {
+        unpackFolders(folderIds);
+    });
 }
 
 void TrackSetFolderHelper::showNameConflict(const QString& title) {
@@ -428,6 +445,30 @@ void TrackSetFolderHelper::deleteFolder(TrackSetFolderId folderId) {
         QMessageBox::warning(nullptr,
                 tr("Confirm Deletion"),
                 tr("The folder could not be deleted."));
+    }
+}
+
+void TrackSetFolderHelper::unpackFolders(const QList<TrackSetFolderId>& folderIds) {
+    int errors = 0;
+    {
+        // Rebuild the sidebar only once
+        const QSignalBlocker blocker(&storage());
+        for (const TrackSetFolderId& folderId : folderIds) {
+            if (storage().deleteFolder(m_type, folderId) !=
+                    TrackSetFolderStorage::Result::Ok) {
+                ++errors;
+            }
+        }
+    }
+    if (errors < folderIds.size()) {
+        emit storage().foldersChanged(m_type);
+    }
+    if (errors > 0) {
+        QMessageBox::warning(nullptr,
+                tr("Unpacking Failed"),
+                tr("%1 of %2 folders could not be unpacked.")
+                        .arg(errors)
+                        .arg(folderIds.size()));
     }
 }
 
