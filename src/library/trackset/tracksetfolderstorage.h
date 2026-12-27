@@ -56,6 +56,15 @@ class TrackSetFolderStorage : public QObject, public virtual SqlStorage {
     /// are renamed if their name is already taken there.
     Result deleteFolder(TrackSetType type, TrackSetFolderId folderId);
 
+    struct Contents {
+        /// All subfolders, with parents preceding their children
+        QList<TrackSetFolderId> subfolderIds;
+        QList<int> trackSetIds;
+        int lockedTrackSets = 0;
+    };
+    /// Everything inside of a folder, including the contents of subfolders
+    Contents contents(TrackSetType type, TrackSetFolderId folderId) const;
+
     /// Maps the ids of all playlists or crates that are inside a folder
     QHash<int, TrackSetFolderId> foldersOfTrackSets(TrackSetType type) const;
     TrackSetFolderId folderOfTrackSet(TrackSetType type, int trackSetId) const;

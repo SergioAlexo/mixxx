@@ -43,10 +43,14 @@ class SidebarModel : public QAbstractItemModel {
     /// The URLs of all movable items. Items inside of another given item are
     /// omitted, because they are moved along with it.
     QList<QUrl> movableUrls(const QModelIndexList& indexes) const;
+    /// Whether folders, playlists or crates are dragged instead of tracks
+    static bool containsMovableUrls(const QMimeData* pMimeData);
     bool dropAccept(const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource);
     bool dragMoveAccept(const QModelIndex& index, const QList<QUrl>& urls) const;
     bool hasChildren(const QModelIndex& parent = QModelIndex()) const override;
     bool hasTrackTable(const QModelIndex& index) const;
+    /// Whether this is a folder for playlists or crates
+    static bool isTrackSetFolder(const QModelIndex& index);
     QModelIndex translateChildIndex(const QModelIndex& index) {
         return translateIndex(index, index.model());
     }

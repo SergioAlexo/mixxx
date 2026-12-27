@@ -73,7 +73,14 @@ class TrackSetFolderHelper : public QObject {
     /// Returns an invalid id if no folder has been created
     TrackSetFolderId createFolder(TrackSetFolderId parentId, bool scrollTo = true);
     void renameFolder(TrackSetFolderId folderId);
+    /// Deletes the folder and everything inside of it after asking for
+    /// confirmation. Nothing is deleted if it contains locked items.
     void deleteFolder(TrackSetFolderId folderId);
+    /// The sidebar model must not be rebuilt for each deleted item. This is
+    /// done once when all of them have been deleted.
+    bool isDeletingFolder() const {
+        return m_deletingFolder;
+    }
     /// Moves the contents up one level and deletes the folders, without
     /// asking for confirmation
     void unpackFolders(const QList<TrackSetFolderId>& folderIds);
@@ -97,6 +104,7 @@ class TrackSetFolderHelper : public QObject {
     const QIcon m_folderIcon;
     TrackSetFolderTableModel m_tableModel;
     QPointer<WLibrarySidebar> m_pSidebarWidget;
+    bool m_deletingFolder = false;
 };
 
 // End of AI-generated comments (Claude Code).

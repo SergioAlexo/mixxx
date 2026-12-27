@@ -17,6 +17,22 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
   public:
     explicit WLibrarySidebar(QWidget* parent = nullptr);
 
+    /// Where dragged folders, playlists or crates are going to be dropped
+    struct DropPosition {
+        /// The item that receives the drop
+        QPersistentModelIndex destination;
+        /// If valid, the items are dropped next to this item and a line is
+        /// shown at its upper or lower edge. Otherwise they are dropped onto
+        /// the destination.
+        QPersistentModelIndex lineItem;
+        bool lineBelow = false;
+        /// The line is indented like this item to indicate the level
+        QPersistentModelIndex levelItem;
+
+        bool operator==(const DropPosition&) const = default;
+    };
+    DropPosition dropPositionAt(const QPoint& pos) const;
+
     void contextMenuEvent(QContextMenuEvent* pEvent) override;
     void dragMoveEvent(QDragMoveEvent* pEvent) override;
     void dragEnterEvent(QDragEnterEvent* pEvent) override;
@@ -29,6 +45,8 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
     void focusInEvent(QFocusEvent* pEvent) override;
     void timerEvent(QTimerEvent* pEvent) override;
+    void paintEvent(QPaintEvent* pEvent) override;
+    void scrollContentsBy(int dx, int dy) override;
     void toggleSelectedItem();
     void renameSelectedItem();
     bool isLeafNodeSelected();
@@ -69,10 +87,12 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
 
     void toggleDragHoverPropertyAndUpdateStyle(bool enabled);
     void resetHoverIndexAndDragMoveResult();
+    void setDropPosition(const DropPosition& dropPosition);
 
     QBasicTimer m_expandTimer;
     int m_hoverExpandDelay;
     QModelIndex m_hoverIndex;
+    DropPosition m_dropPosition;
     bool m_lastDragMoveAccepted;
     bool m_draggingSidebarItem;
     bool m_multiSelectionClick;

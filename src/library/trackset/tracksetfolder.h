@@ -8,6 +8,9 @@
 
 #include "util/db/dbid.h"
 
+/// Identifies folders, playlists and crates that are dragged in the sidebar
+inline const QString kTrackSetUrlScheme = QStringLiteral("mixxx");
+
 class TrackSetFolderId : public DbId {
   public:
     using DbId::DbId;

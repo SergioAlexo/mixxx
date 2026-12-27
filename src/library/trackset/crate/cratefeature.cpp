@@ -1125,6 +1125,9 @@ void CrateFeature::storePrevSiblingCrateId(CrateId crateId) {
 }
 
 void CrateFeature::slotCrateTableChanged(CrateId) {
+    if (m_folderHelper.isDeletingFolder()) {
+        return;
+    }
     rebuildChildModelAndRestoreSelection();
 }
 
