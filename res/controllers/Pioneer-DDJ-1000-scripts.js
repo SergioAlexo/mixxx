@@ -600,14 +600,24 @@ PioneerDDJ1000.routingGroups = () =>
 // Lifecycle
 // ---------------------------------------------------------------------------
 
+// The unit shows only the ranges in config.tempoRanges, so Mixxx's default
+// of 8 % reads as 10. Returns the range the jog screen shows for a Mixxx range.
+// Above 16 % it shows WIDE; those are kept, as 100 % would be far more.
+PioneerDDJ1000.shownTempoRange = function(range) {
+    const shown = PioneerDDJ1000.config.tempoRanges.find((candidate) => range <= candidate + 0.001);
+    return shown === undefined || shown >= 1 ? range : shown;
+};
+
 PioneerDDJ1000.init = function() {
     const tempoRange = PioneerDDJ1000.setting("tempoRange", "preferences");
 
     PioneerDDJ1000.decks.forEach((deck) => {
         const group = PioneerDDJ1000.group(deck);
         PioneerDDJ1000.deck[deck] = PioneerDDJ1000.newDeckState();
-        if (tempoRange !== "preferences") {
-            PioneerDDJ1000.override(group, "rateRange", Number(tempoRange) / 100);
+        const range = tempoRange === "preferences" ?
+            PioneerDDJ1000.shownTempoRange(engine.getValue(group, "rateRange")) : Number(tempoRange) / 100;
+        if (Math.abs(engine.getValue(group, "rateRange") - range) > 0.001) {
+            PioneerDDJ1000.override(group, "rateRange", range);
         }
         PioneerDDJ1000.connectDeck(deck);
     });
@@ -1404,14 +1414,34 @@ PioneerDDJ1000.loopIn = function(channel, control, value, status, group) {
     PioneerDDJ1000.updateLoopLeds(deck);
 };
 
+// Make the cue point the start of a new loop. Returns false, leaving the old
+// loop alone, when the loop would not end after the cue point.
+PioneerDDJ1000.loopFromCue = function(group) {
+    const cue = engine.getValue(group, "cue_point");
+    let end = PioneerDDJ1000.playSamples(group);
+    if (engine.getValue(group, "quantize")) {
+        // Mixxx moves the loop end to the closest beat (-1 without beats).
+        const beat = engine.getValue(group, "beat_closest");
+        end = beat >= 0 ? beat : end;
+    }
+    if (cue < 0 || end <= cue) {
+        return false;
+    }
+    engine.setValue(group, "loop_end_position", -1);
+    engine.setValue(group, "loop_start_position", cue);
+    return true;
+};
+
 PioneerDDJ1000.loopOut = function(channel, control, value, status, group) {
     const deck = PioneerDDJ1000.deckFromGroup(group);
     if (PioneerDDJ1000.shiftLoopAdjust(deck, group, value, "out")) {
         return;
     }
-    // With no loop running LOOP OUT only closes a loop begun with LOOP IN;
-    // it does not bring back an old loop's start (SHIFT + LOOP OUT: RELOOP).
-    if (!engine.getValue(group, "loop_enabled") && !PioneerDDJ1000.deck[deck].loopInPending) {
+    // With no loop running LOOP OUT closes a loop begun with LOOP IN, or else
+    // loops from the cue point; it does not bring back an old loop's start
+    // (SHIFT + LOOP OUT: RELOOP).
+    if (!engine.getValue(group, "loop_enabled") && !PioneerDDJ1000.deck[deck].loopInPending &&
+            !(value && PioneerDDJ1000.loopFromCue(group))) {
         return;
     }
     PioneerDDJ1000.loopOutButton(channel, control, value, status, group);
