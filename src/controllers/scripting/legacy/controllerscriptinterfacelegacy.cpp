@@ -22,6 +22,7 @@
 #include "util/fpclassify.h"
 #include "util/make_const_iterator.h"
 #include "util/time.h"
+#include "waveform/visualplayposition.h"
 #include "waveform/waveform.h"
 
 #define SCRATCH_DEBUG_OUTPUT false
@@ -818,6 +819,25 @@ QJSValue ControllerScriptInterfaceLegacy::getCoverArt(
                 static_cast<quint32>(static_cast<unsigned char>(jpeg.at(i))));
     }
     return result;
+}
+
+double ControllerScriptInterfaceLegacy::getEnginePlayPosition(const QString& group) {
+    // The engine creates the VisualPlayPosition for every deck at startup, so
+    // this lookup normally only reads the shared registry; cache the pointer so
+    // it happens once per group. Reading the position itself is safe from any
+    // thread: VisualPlayPosition keeps it in a lock-free ring, which is also
+    // how the waveform renderer reads it from the VSync thread.
+    auto it = m_visualPlayPositions.constFind(group);
+    if (it == m_visualPlayPositions.constEnd()) {
+        if (!PlayerInfo::instance().getTrackInfo(group)) {
+            return -1; // no track (or no such deck): don't register a new group
+        }
+        it = m_visualPlayPositions.insert(group, VisualPlayPosition::getVisualPlayPosition(group));
+    }
+    if (!it.value()) {
+        return -1;
+    }
+    return it.value()->getEnginePlayPos();
 }
 
 void ControllerScriptInterfaceLegacy::scratchEnable(int deck,
