@@ -74,6 +74,9 @@ class TrackSetFolderHelper : public QObject {
     TrackSetFolderId createFolder(TrackSetFolderId parentId, bool scrollTo = true);
     void renameFolder(TrackSetFolderId folderId);
     void deleteFolder(TrackSetFolderId folderId);
+    /// Moves the contents up one level and deletes the folders, without
+    /// asking for confirmation
+    void unpackFolders(const QList<TrackSetFolderId>& folderIds);
 
     TrackSetFolderTableModel* tableModel() {
         return &m_tableModel;
