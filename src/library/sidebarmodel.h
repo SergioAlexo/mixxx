@@ -40,6 +40,9 @@ class SidebarModel : public QAbstractItemModel {
                   int role = Qt::DisplayRole) const override;
     Qt::ItemFlags flags(const QModelIndex& index) const override;
     QMimeData* mimeData(const QModelIndexList& indexes) const override;
+    /// The URLs of all movable items. Items inside of another given item are
+    /// omitted, because they are moved along with it.
+    QList<QUrl> movableUrls(const QModelIndexList& indexes) const;
     bool dropAccept(const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource);
     bool dragMoveAccept(const QModelIndex& index, const QList<QUrl>& urls) const;
     bool hasChildren(const QModelIndex& parent = QModelIndex()) const override;

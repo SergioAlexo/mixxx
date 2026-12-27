@@ -1,6 +1,7 @@
 #include "widget/wlibrarysidebar.h"
 
 #include <QHeaderView>
+#include <QScrollBar>
 #include <QUrl>
 #include <QtDebug>
 
@@ -15,11 +16,12 @@ WLibrarySidebar::WLibrarySidebar(QWidget* parent)
           WBaseWidget(this),
           m_hoverExpandDelay(mixxx::library::prefs::kSidebarHoverExpandDelayDefault),
           m_lastDragMoveAccepted(false),
-          m_draggingSidebarItem(false) {
+          m_draggingSidebarItem(false),
+          m_multiSelectionClick(false) {
     qRegisterMetaType<FocusWidget>("FocusWidget");
     //Set some properties
     setHeaderHidden(true);
-    setSelectionMode(QAbstractItemView::SingleSelection);
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
     //Drag and drop setup
     setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(true);
@@ -188,7 +190,7 @@ void WLibrarySidebar::resetHoverIndexAndDragMoveResult() {
 void WLibrarySidebar::renameSelectedItem() {
     // Rename crate or playlist (internal, external, history)
     QModelIndex selIndex = selectedIndex();
-    if (!selIndex.isValid()) {
+    if (!selIndex.isValid() || hasMultiSelection()) {
         return;
     }
     emit renameItem(selIndex);
@@ -221,8 +223,7 @@ bool WLibrarySidebar::isLeafNodeSelected() {
 
 bool WLibrarySidebar::isChildIndexSelected(const QModelIndex& index) {
     // qDebug() << "WLibrarySidebar::isChildIndexSelected" << index;
-    QModelIndex selIndex = selectedIndex();
-    if (!selIndex.isValid()) {
+    if (!selectedIndex().isValid()) {
         return false;
     }
     SidebarModel* pSidebarModel = qobject_cast<SidebarModel*>(model());
@@ -235,7 +236,7 @@ bool WLibrarySidebar::isChildIndexSelected(const QModelIndex& index) {
         // qDebug() << " >> index can't be translated";
         return false;
     }
-    return translated == selIndex;
+    return selectionModel()->isSelected(translated);
 }
 
 void WLibrarySidebar::setChildIndexExpanded(const QModelIndex& index, bool expand) {
@@ -285,6 +286,10 @@ void WLibrarySidebar::keyPressEvent(QKeyEvent* pEvent) {
         return;
     }
 
+    if (pEvent->matches(QKeySequence::SelectAll)) {
+        return;
+    }
+
     focusSelectedIndex();
 
     switch (pEvent->key()) {
@@ -297,7 +302,9 @@ void WLibrarySidebar::keyPressEvent(QKeyEvent* pEvent) {
     case Qt::Key_PageUp:
     case Qt::Key_End:
     case Qt::Key_Home: {
-        // Let the tree view move up and down for us.
+        // Let the tree view move up and down for us. Modifiers are removed,
+        // because they would select a range or move without selecting.
+        pEvent->setModifiers(Qt::NoModifier);
         QTreeView::keyPressEvent(pEvent);
         // After the selection changed force-activate (click) the newly selected
         // item to save us from having to push "Enter".
@@ -353,7 +360,7 @@ void WLibrarySidebar::keyPressEvent(QKeyEvent* pEvent) {
             return;
         }
         QModelIndex selIndex = selectedIndex();
-        if (!selIndex.isValid()) {
+        if (!selIndex.isValid() || hasMultiSelection()) {
             return;
         }
         emit deleteItem(selIndex);
@@ -369,7 +376,132 @@ void WLibrarySidebar::mousePressEvent(QMouseEvent* pEvent) {
     if (pEvent->buttons().testFlag(Qt::RightButton)) {
         return;
     }
+    m_multiSelectionClick = handleMultiSelectionClick(pEvent);
+    if (m_multiSelectionClick) {
+        pEvent->accept();
+        return;
+    }
+    pEvent->setModifiers(Qt::NoModifier);
     QTreeView::mousePressEvent(pEvent);
+    const QModelIndex index = indexAt(pEvent->position().toPoint());
+    if (index.isValid()) {
+        m_selectionAnchor = index;
+    }
+}
+
+void WLibrarySidebar::mouseMoveEvent(QMouseEvent* pEvent) {
+    if (m_multiSelectionClick) {
+        return;
+    }
+    pEvent->setModifiers(Qt::NoModifier);
+    QTreeView::mouseMoveEvent(pEvent);
+}
+
+void WLibrarySidebar::mouseReleaseEvent(QMouseEvent* pEvent) {
+    if (m_multiSelectionClick) {
+        m_multiSelectionClick = false;
+        return;
+    }
+    pEvent->setModifiers(Qt::NoModifier);
+    QTreeView::mouseReleaseEvent(pEvent);
+}
+
+void WLibrarySidebar::mouseDoubleClickEvent(QMouseEvent* pEvent) {
+    // The second click of two fast clicks
+    m_multiSelectionClick = handleMultiSelectionClick(pEvent);
+    if (m_multiSelectionClick) {
+        pEvent->accept();
+        return;
+    }
+    QTreeView::mouseDoubleClickEvent(pEvent);
+}
+
+bool WLibrarySidebar::handleMultiSelectionClick(QMouseEvent* pEvent) {
+    const bool range = pEvent->modifiers().testFlag(Qt::ShiftModifier);
+    const bool toggle = pEvent->modifiers().testFlag(Qt::ControlModifier);
+    if (pEvent->button() != Qt::LeftButton || (!range && !toggle)) {
+        return false;
+    }
+    const QModelIndex index = indexAt(pEvent->position().toPoint());
+    // Only folders, playlists and crates can be dragged
+    if (!index.isValid() || !index.flags().testFlag(Qt::ItemIsDragEnabled)) {
+        return false;
+    }
+    const auto rootOf = [](QModelIndex idx) {
+        while (idx.parent().isValid()) {
+            idx = idx.parent();
+        }
+        return idx;
+    };
+    const auto canExtendFrom = [&](const QModelIndex& idx) {
+        return idx.isValid() && idx.flags().testFlag(Qt::ItemIsDragEnabled) &&
+                rootOf(idx) == rootOf(index);
+    };
+    const QModelIndex selIndex = selectedIndex();
+    if (range) {
+        if (!m_selectionAnchor.isValid() || !selectionModel()->isSelected(m_selectionAnchor)) {
+            m_selectionAnchor = selIndex;
+        }
+        if (!canExtendFrom(m_selectionAnchor)) {
+            m_selectionAnchor = index;
+        }
+        selectRange(m_selectionAnchor, index);
+    } else {
+        QItemSelectionModel::SelectionFlags command = QItemSelectionModel::Toggle;
+        if (!canExtendFrom(selIndex)) {
+            command = QItemSelectionModel::ClearAndSelect;
+        } else if (selIndex == index && !hasMultiSelection()) {
+            // Don't deselect the last item
+            command = QItemSelectionModel::NoUpdate;
+        }
+        selectionModel()->select(index, command);
+        m_selectionAnchor = index;
+    }
+    selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+    return true;
+}
+
+void WLibrarySidebar::selectRange(const QModelIndex& from, const QModelIndex& to) {
+    // Try both directions
+    for (const auto& [first, last] : {std::pair(from, to), std::pair(to, from)}) {
+        QItemSelection selection;
+        for (QModelIndex index = first; index.isValid(); index = indexBelow(index)) {
+            selection.select(index, index);
+            if (index == last) {
+                selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect);
+                return;
+            }
+        }
+    }
+    // The other item is inside of a collapsed folder
+    selectionModel()->select(to, QItemSelectionModel::ClearAndSelect);
+}
+
+bool WLibrarySidebar::hasMultiSelection() const {
+    return selectionModel() && selectionModel()->selectedRows().size() > 1;
+}
+
+bool WLibrarySidebar::isIndexInMultiSelection(const QModelIndex& index) {
+    return hasMultiSelection() && selectionModel()->isSelected(index);
+}
+
+QList<QUrl> WLibrarySidebar::selectedUrls() const {
+    const auto* pSidebarModel = qobject_cast<const SidebarModel*>(model());
+    if (!pSidebarModel || !selectionModel()) {
+        return {};
+    }
+    return pSidebarModel->movableUrls(selectionModel()->selectedRows());
+}
+
+int WLibrarySidebar::scrollPosition() const {
+    return verticalScrollBar()->value();
+}
+
+void WLibrarySidebar::restoreScrollPosition(int position) {
+    // Update the scroll range first
+    executeDelayedItemsLayout();
+    updateGeometries();
+    verticalScrollBar()->setValue(position);
 }
 
 void WLibrarySidebar::focusInEvent(QFocusEvent* pEvent) {
@@ -388,10 +520,12 @@ void WLibrarySidebar::selectIndex(const QModelIndex& index, bool scrollToIndex) 
     if (selectionModel()) {
         selectionModel()->deleteLater();
     }
-    for (QModelIndex parentIndex = index.parent();
-            parentIndex.isValid();
-            parentIndex = parentIndex.parent()) {
-        expand(parentIndex);
+    if (scrollToIndex) {
+        for (QModelIndex parentIndex = index.parent();
+                parentIndex.isValid();
+                parentIndex = parentIndex.parent()) {
+            expand(parentIndex);
+        }
     }
     setSelectionModel(pModel);
     if (!scrollToIndex) {
@@ -447,7 +581,10 @@ QModelIndex WLibrarySidebar::selectedIndex() {
     if (selectedIndices.isEmpty()) {
         return QModelIndex();
     }
-    QModelIndex selIndex = selectedIndices.first();
+    const QModelIndex currentIndex = pSelectionModel->currentIndex();
+    QModelIndex selIndex = selectedIndices.contains(currentIndex)
+            ? currentIndex
+            : selectedIndices.first();
     DEBUG_ASSERT(selIndex.isValid());
     return selIndex;
 }
@@ -462,6 +599,15 @@ void WLibrarySidebar::focusSelectedIndex() {
     // an action), the currentIndex is the right-clicked item.
     // If if the currentIndex is not selected, make the selection the currentIndex
     QModelIndex selIndex = selectedIndex();
+    // The selected item may have been moved into a collapsed folder. Continue
+    // from there instead of from the top of the sidebar.
+    for (QModelIndex parentIndex = selIndex.parent();
+            parentIndex.isValid();
+            parentIndex = parentIndex.parent()) {
+        if (!isExpanded(parentIndex)) {
+            selIndex = parentIndex;
+        }
+    }
     if (selIndex.isValid() && selIndex != pSelectionModel->currentIndex()) {
         setCurrentIndex(selIndex);
     }

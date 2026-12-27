@@ -89,7 +89,7 @@ class CrateFeature : public BaseTrackSetFeature {
     void connectLibrary(Library* pLibrary);
     void connectTrackCollection();
 
-    bool activateCrate(CrateId crateId);
+    bool activateCrate(CrateId crateId, bool scrollTo = true);
 
     std::unique_ptr<TreeItem> newTreeItemForCrateSummary(
             const CrateSummary& crateSummary);
@@ -99,7 +99,7 @@ class CrateFeature : public BaseTrackSetFeature {
 
     bool execSmartCrateDialog(Crate* pCrate, SmartCrateRules* pRules);
     void rebuildChildModel();
-    void rebuildChildModelAndRestoreSelection();
+    void rebuildChildModelAndRestoreSelection(bool scrollToSelection = true);
     void refreshSelectedFolder(const QSet<CrateId>& updatedCrateIds);
     QList<CrateId> crateIdsInFolder(const QModelIndex& index) const;
     void updateChildModel(const QSet<CrateId>& updatedCrateIds);

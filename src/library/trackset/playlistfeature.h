@@ -60,7 +60,7 @@ class PlaylistFeature : public BasePlaylistFeature {
 
   private:
     QString getRootViewHtml() const override;
-    void rebuildChildModel(int deletedPlaylistId);
+    void rebuildChildModel(int deletedPlaylistId, bool scrollToSelection = true);
     QList<TrackId> trackIdsInFolder(const QModelIndex& index) const;
 
     TrackSetFolderHelper m_folderHelper;

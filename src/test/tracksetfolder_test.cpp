@@ -3,10 +3,14 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QInputDialog>
+#include <QMenu>
 #include <QMimeData>
 #include <QSignalSpy>
 #include <QSqlQuery>
 #include <QTest>
+#include <QTimer>
 
 #include "control/controlindicatortimer.h"
 #include "database/schemamanager.h"
@@ -361,6 +365,54 @@ class TrackSetFolderSidebarTest : public MixxxDbTest, SoundSourceProviderRegistr
         return accepted;
     }
 
+    /// The items may be wider than the sidebar
+    QPoint clickPosition(const QModelIndex& index) {
+        const QRect rect = m_pSidebar->visualRect(index);
+        return QPoint(rect.left() + 5, rect.center().y());
+    }
+    void click(const QStringList& path, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        const QModelIndex index = find(path);
+        ASSERT_TRUE(index.isValid());
+        m_pSidebar->scrollTo(index);
+        QTest::mouseClick(m_pSidebar->viewport(),
+                Qt::LeftButton,
+                modifiers,
+                clickPosition(index));
+    }
+    /// Triggers an action of the context menu and enters a name in the dialog
+    void moveToNewFolder(const QStringList& path,
+            const QString& actionText,
+            const QString& folderName) {
+        const QPoint pos = clickPosition(find(path));
+        bool triggered = false;
+        QTimer::singleShot(0, m_pSidebar.get(), [&] {
+            auto* pMenu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            ASSERT_NE(nullptr, pMenu);
+            const auto actions = pMenu->actions();
+            for (QAction* pAction : actions) {
+                if (pAction->text() == actionText) {
+                    triggered = true;
+                    QTimer::singleShot(0, m_pSidebar.get(), [&] {
+                        auto* pDialog = qobject_cast<QInputDialog*>(
+                                QApplication::activeModalWidget());
+                        ASSERT_NE(nullptr, pDialog);
+                        pDialog->setTextValue(folderName);
+                        pDialog->accept();
+                    });
+                    pAction->trigger();
+                    break;
+                }
+            }
+            pMenu->close();
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse,
+                pos,
+                m_pSidebar->viewport()->mapToGlobal(pos));
+        m_pSidebar->contextMenuEvent(&event);
+        EXPECT_TRUE(triggered) << qPrintable(actionText);
+    }
+    void testMultiSelection(TrackSetType type, const QString& root);
+
     /// Runs the same checks for both features
     void testDragAndDrop(TrackSetType type, const QString& root);
 
@@ -442,6 +494,90 @@ TEST_F(TrackSetFolderSidebarTest, DragAndDropPlaylists) {
 
 TEST_F(TrackSetFolderSidebarTest, DragAndDropCrates) {
     testDragAndDrop(TrackSetType::Crate, "Crates");
+}
+
+void TrackSetFolderSidebarTest::testMultiSelection(
+        TrackSetType type, const QString& root) {
+    auto& folders = collection().trackSetFolders();
+    TrackSetFolderId a;
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, TrackSetFolderId(), "a", &a));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, a, "nested"));
+    ASSERT_EQ(Result::Ok, folders.createFolder(type, TrackSetFolderId(), "b"));
+    for (int i = 10; i < 60; ++i) {
+        const QString name = QStringLiteral("item%1").arg(i);
+        if (type == TrackSetType::Playlist) {
+            collection().getPlaylistDAO().createPlaylist(name);
+        } else {
+            Crate crate;
+            crate.setName(name);
+            ASSERT_TRUE(collection().insertCrate(crate));
+        }
+    }
+    m_pSidebar->resize(300, 400);
+    m_pSidebar->show();
+    m_pSidebar->expand(find({root}));
+    m_pSidebar->expand(find({root, "a"}));
+    const auto selectedCount = [&] {
+        return m_pSidebar->selectionModel()->selectedRows().size();
+    };
+
+    // Shift selects a range in both directions, Ctrl toggles single items
+    click({root, "item11"});
+    click({root, "item13"}, Qt::ShiftModifier);
+    EXPECT_EQ(3, selectedCount());
+    click({root, "item10"}, Qt::ShiftModifier);
+    EXPECT_EQ(2, selectedCount());
+    click({root, "item13"}, Qt::ControlModifier);
+    EXPECT_EQ(3, selectedCount());
+    click({root, "item13"}, Qt::ControlModifier);
+    EXPECT_EQ(2, selectedCount());
+    // Items that can't be moved are never part of a multi-selection
+    click({root}, Qt::ShiftModifier);
+    EXPECT_EQ(1, selectedCount());
+    click({root, "item10"}, Qt::ShiftModifier);
+    EXPECT_EQ(1, selectedCount());
+    // A normal click resets the selection
+    click({root, "item11"}, Qt::ShiftModifier);
+    EXPECT_EQ(2, selectedCount());
+    click({root, "item11"});
+    EXPECT_EQ(1, selectedCount());
+
+    // Move two folders including the nested one, and an item
+    click({root, "a"});
+    click({root, "item10"}, Qt::ShiftModifier);
+    EXPECT_EQ(4, selectedCount());
+    moveToNewFolder({root, "a", "nested"}, "Move 3 Items to New Folder", "new");
+    EXPECT_TRUE(find({root, "new", "a", "nested"}).isValid());
+    EXPECT_TRUE(find({root, "new", "b"}).isValid());
+    EXPECT_TRUE(find({root, "new", "item10"}).isValid());
+    EXPECT_FALSE(find({root, "a"}).isValid());
+    EXPECT_FALSE(find({root, "item10"}).isValid());
+
+    // Moving the selected item neither opens the folder nor scrolls
+    click({root, "item50"});
+    const int scrollPosition = m_pSidebar->scrollPosition();
+    EXPECT_GT(scrollPosition, 0);
+    EXPECT_TRUE(drag({root, "item50"}, {root, "new"}));
+    EXPECT_FALSE(m_pSidebar->isExpanded(find({root, "new"})));
+    EXPECT_EQ(scrollPosition, m_pSidebar->scrollPosition());
+    EXPECT_EQ(find({root, "new", "item50"}), m_pSidebar->currentIndex());
+    // The keyboard continues at the folder
+    QTest::keyClick(m_pSidebar.get(), Qt::Key_Down);
+    EXPECT_EQ(find({root, "item11"}), m_pSidebar->currentIndex());
+
+    // Also with the context menu, for a single item
+    click({root, "item51"});
+    moveToNewFolder({root, "item51"}, "Move to New Folder", "single");
+    EXPECT_TRUE(find({root, "single", "item51"}).isValid());
+    EXPECT_FALSE(m_pSidebar->isExpanded(find({root, "single"})));
+}
+
+TEST_F(TrackSetFolderSidebarTest, MultiSelectionPlaylists) {
+    testMultiSelection(TrackSetType::Playlist, "Playlists");
+}
+
+TEST_F(TrackSetFolderSidebarTest, MultiSelectionCrates) {
+    testMultiSelection(TrackSetType::Crate, "Crates");
 }
 
 TEST_F(TrackSetFolderSidebarTest, DeletingSelectedItemSelectsFolder) {

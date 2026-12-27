@@ -5,6 +5,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSignalBlocker>
 #include <QTimer>
 
 #include "library/library.h"
@@ -87,7 +88,9 @@ void TrackSetFolderHelper::forEachDescendant(TreeItem* pParent,
 
 void TrackSetFolderHelper::rebuildSidebarModel(std::vector<Entry>&& entries) {
     QSet<TrackSetFolderId> expandedFolders;
+    int scrollPosition = 0;
     if (m_pSidebarWidget) {
+        scrollPosition = m_pSidebarWidget->scrollPosition();
         forEachDescendant(m_pSidebarModel->getRootItem(), [&](TreeItem* pItem) {
             const TrackSetFolderId folderId = folderIdFromItem(pItem);
             if (folderId.isValid() &&
@@ -132,6 +135,7 @@ void TrackSetFolderHelper::rebuildSidebarModel(std::vector<Entry>&& entries) {
                         m_pSidebarModel->index(it.value()), true);
             }
         }
+        m_pSidebarWidget->restoreScrollPosition(scrollPosition);
     }
 }
 
@@ -210,31 +214,105 @@ TrackSetFolderStorage::Result TrackSetFolderHelper::moveUrl(
 }
 
 void TrackSetFolderHelper::move(const QList<QUrl>& urls, TrackSetFolderId destinationId) {
-    for (const QUrl& url : urls) {
-        switch (moveUrl(url, destinationId)) {
-        case TrackSetFolderStorage::Result::Ok:
-            break;
-        case TrackSetFolderStorage::Result::NameConflict:
-            showNameConflict(tr("Moving Failed"));
-            break;
-        case TrackSetFolderStorage::Result::InvalidTarget:
-        case TrackSetFolderStorage::Result::DatabaseError:
-            QMessageBox::warning(nullptr,
-                    tr("Moving Failed"),
-                    tr("The item could not be moved to this folder."));
-            break;
+    int nameConflicts = 0;
+    int errors = 0;
+    {
+        // Rebuild the sidebar only once
+        const QSignalBlocker blocker(&storage());
+        for (const QUrl& url : urls) {
+            switch (moveUrl(url, destinationId)) {
+            case TrackSetFolderStorage::Result::Ok:
+                break;
+            case TrackSetFolderStorage::Result::NameConflict:
+                ++nameConflicts;
+                break;
+            case TrackSetFolderStorage::Result::InvalidTarget:
+            case TrackSetFolderStorage::Result::DatabaseError:
+                ++errors;
+                break;
+            }
         }
+    }
+    if (nameConflicts + errors < urls.size()) {
+        emit storage().foldersChanged(m_type);
+    }
+    const QString title = tr("Moving Failed");
+    if (nameConflicts > 0) {
+        if (urls.size() == 1) {
+            showNameConflict(title);
+        } else {
+            QMessageBox::warning(nullptr,
+                    title,
+                    tr("%1 of %2 items could not be moved, because an item by "
+                       "that name already exists in this folder.")
+                            .arg(nameConflicts)
+                            .arg(urls.size()));
+        }
+    }
+    if (errors > 0) {
+        QMessageBox::warning(nullptr,
+                title,
+                urls.size() == 1
+                        ? tr("The item could not be moved to this folder.")
+                        : tr("%1 of %2 items could not be moved to this folder.")
+                                  .arg(errors)
+                                  .arg(urls.size()));
     }
 }
 
 void TrackSetFolderHelper::addMoveMenu(QMenu* pMenu, const QModelIndex& index) {
     const auto* pItem = static_cast<TreeItem*>(index.internalPointer());
-    const QList<QUrl> urls = {pItem->getUrl()};
-    const TrackSetFolderId currentParentId = folderIdFromItem(pItem->parent());
+    addMoveActions(pMenu, index, {pItem->getUrl()});
+}
 
-    QMenu* pMoveMenu = pMenu->addMenu(tr("Move to Folder"));
+bool TrackSetFolderHelper::execSelectionMenu(
+        const QPoint& globalPos, const QModelIndex& index) {
+    if (!m_pSidebarWidget || !m_pSidebarWidget->isIndexInMultiSelection(index)) {
+        return false;
+    }
+    QList<QUrl> urls;
+    const QList<QUrl> selectedUrls = m_pSidebarWidget->selectedUrls();
+    for (const QUrl& url : selectedUrls) {
+        if (idFromUrl(url, kTrackSetKind) >= 0 || idFromUrl(url, kFolderKind) >= 0) {
+            urls.append(url);
+        }
+    }
+    if (urls.isEmpty()) {
+        return false;
+    }
+    QMenu menu(m_pSidebarWidget);
+    addMoveActions(&menu, index, urls);
+    menu.exec(globalPos);
+    return true;
+}
+
+void TrackSetFolderHelper::addMoveActions(
+        QMenu* pMenu, const QModelIndex& index, const QList<QUrl>& urls) {
+    // The clicked item may be located inside of a folder that is moved, too
+    const auto* pMovedItem = static_cast<const TreeItem*>(index.internalPointer());
+    for (const TreeItem* pItem = pMovedItem; pItem; pItem = pItem->parent()) {
+        if (urls.contains(pItem->getUrl())) {
+            pMovedItem = pItem;
+        }
+    }
+    const TrackSetFolderId parentId = folderIdFromItem(pMovedItem->parent());
+
+    QAction* pNewFolderAction = pMenu->addAction(urls.size() == 1
+                    ? tr("Move to New Folder")
+                    : tr("Move %1 Items to New Folder").arg(urls.size()));
+    connect(pNewFolderAction, &QAction::triggered, this, [this, urls, parentId] {
+        const TrackSetFolderId folderId = createFolder(parentId, false);
+        if (folderId.isValid()) {
+            move(urls, folderId);
+        }
+    });
+
+    QMenu* pMoveMenu = pMenu->addMenu(urls.size() == 1
+                    ? tr("Move to Folder")
+                    : tr("Move %1 Items to Folder").arg(urls.size()));
     const auto addDestination = [&](const QString& name, TrackSetFolderId destinationId) {
-        if (destinationId == currentParentId || !canMove(urls, destinationId)) {
+        if ((urls.size() == 1 && destinationId == parentId) ||
+                !canMove(urls, destinationId)) {
             return;
         }
         QAction* pAction = pMoveMenu->addAction(
@@ -258,7 +336,8 @@ void TrackSetFolderHelper::showNameConflict(const QString& title) {
             tr("An item by that name already exists in this folder."));
 }
 
-void TrackSetFolderHelper::createFolder(TrackSetFolderId parentId) {
+TrackSetFolderId TrackSetFolderHelper::createFolder(
+        TrackSetFolderId parentId, bool scrollTo) {
     const QString title = tr("Create New Folder");
     QString name = tr("New Folder");
     for (;;) {
@@ -271,7 +350,7 @@ void TrackSetFolderHelper::createFolder(TrackSetFolderId parentId) {
                 &ok)
                        .trimmed();
         if (!ok) {
-            return;
+            return TrackSetFolderId();
         }
         if (name.isEmpty()) {
             QMessageBox::warning(nullptr, title, tr("A folder cannot have a blank name."));
@@ -285,13 +364,13 @@ void TrackSetFolderHelper::createFolder(TrackSetFolderId parentId) {
         }
         if (result != TrackSetFolderStorage::Result::Ok) {
             QMessageBox::warning(nullptr, title, tr("The folder could not be created."));
-            return;
+            return TrackSetFolderId();
         }
         const QModelIndex index = indexFromFolderId(folderId);
-        if (m_pSidebarWidget && index.isValid()) {
+        if (scrollTo && m_pSidebarWidget && index.isValid()) {
             m_pSidebarWidget->selectChildIndex(index, false);
         }
-        return;
+        return folderId;
     }
 }
 
