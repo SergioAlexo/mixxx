@@ -560,6 +560,14 @@ void WTrackMenu::createActions() {
         connect(m_pTranslateBeatsHalf, &QAction::triggered, this, [this] {
             slotTranslateBeatsHalf();
         });
+
+        m_pSetDownbeat = make_parented<QAction>(
+                tr("Start Bars at Play Position"), m_pBPMMenu);
+        connect(m_pSetDownbeat, &QAction::triggered, this, [this] {
+            const ConfigKey key(m_deckGroup, QStringLiteral("beats_set_downbeat"));
+            ControlObject::set(key, 1.0);
+            ControlObject::set(key, 0.0);
+        });
     }
 
     if (featureIsEnabled(Feature::Analyze)) {
@@ -668,6 +676,7 @@ void WTrackMenu::setupActions() {
         if (m_pTranslateBeatsHalf) {
             m_pBPMMenu->addSeparator();
             m_pBPMMenu->addAction(m_pTranslateBeatsHalf);
+            m_pBPMMenu->addAction(m_pSetDownbeat);
         }
         m_pBPMMenu->addSeparator();
         m_pBPMMenu->addAction(m_pBpmLockAction);
@@ -1176,6 +1185,7 @@ void WTrackMenu::updateMenus() {
 
     if (m_pTranslateBeatsHalf) {
         m_pTranslateBeatsHalf->setEnabled(!m_deckGroup.isEmpty());
+        m_pSetDownbeat->setEnabled(!m_deckGroup.isEmpty());
     }
 
     if (featureIsEnabled(Feature::Color)) {
