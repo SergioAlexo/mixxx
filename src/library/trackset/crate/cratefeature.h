@@ -9,6 +9,7 @@
 #include "library/trackset/basetracksetfeature.h"
 #include "library/trackset/crate/crate.h"
 #include "library/trackset/crate/cratetablemodel.h"
+#include "library/trackset/smartcrate/smartcraterules.h"
 #include "library/trackset/tracksetfolderhelper.h"
 #include "preferences/usersettings.h"
 #include "track/trackid.h"
@@ -61,6 +62,8 @@ class CrateFeature : public BaseTrackSetFeature {
 
   private slots:
     void slotCreateCrateInFolder();
+    void slotCreateSmartCrate();
+    void slotEditSmartCrate();
     void slotFoldersChanged(TrackSetType type);
     void slotDeleteCrate();
     void slotRenameCrate();
@@ -94,6 +97,7 @@ class CrateFeature : public BaseTrackSetFeature {
             TreeItem* pTreeItem,
             const CrateSummary& crateSummary) const;
 
+    bool execSmartCrateDialog(Crate* pCrate, SmartCrateRules* pRules);
     void rebuildChildModel();
     void rebuildChildModelAndRestoreSelection();
     void refreshSelectedFolder(const QSet<CrateId>& updatedCrateIds);
@@ -109,6 +113,7 @@ class CrateFeature : public BaseTrackSetFeature {
     QString formatRootViewHtml() const;
 
     const QIcon m_lockedCrateIcon;
+    const QIcon m_smartCrateIcon;
 
     TrackCollection* const m_pTrackCollection;
 
@@ -125,6 +130,8 @@ class CrateFeature : public BaseTrackSetFeature {
     TrackId m_selectedTrackId;
 
     parented_ptr<QAction> m_pCreateCrateAction;
+    parented_ptr<QAction> m_pCreateSmartCrateAction;
+    parented_ptr<QAction> m_pEditSmartCrateAction;
     parented_ptr<QAction> m_pCreateFolderAction;
     parented_ptr<QAction> m_pRenameFolderAction;
     parented_ptr<QAction> m_pDeleteFolderAction;

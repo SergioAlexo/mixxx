@@ -140,7 +140,10 @@ TrackModel::Capabilities CrateTableModel::getCapabilities() const {
         if (m_pTrackCollectionManager->internalCollection()
                         ->crates()
                         .readCrateById(m_selectedCrate, &crate)) {
-            if (crate.isLocked()) {
+            if (crate.isLocked() ||
+                    m_pTrackCollectionManager->internalCollection()
+                            ->smartCrates()
+                            .isSmartCrate(m_selectedCrate)) {
                 caps |= Capability::Locked;
             }
         } else {
@@ -180,7 +183,10 @@ bool CrateTableModel::isLocked() {
         qWarning() << "Failed to read create" << m_selectedCrate;
         return false;
     }
-    return crate.isLocked();
+    return crate.isLocked() ||
+            m_pTrackCollectionManager->internalCollection()
+                    ->smartCrates()
+                    .isSmartCrate(m_selectedCrate);
 }
 
 void CrateTableModel::removeTracks(const QModelIndexList& indices) {
@@ -199,7 +205,7 @@ void CrateTableModel::removeTracks(const QModelIndexList& indices) {
         return;
     }
 
-    VERIFY_OR_DEBUG_ASSERT(!crate.isLocked()) {
+    VERIFY_OR_DEBUG_ASSERT(!isLocked()) {
         return;
     }
 

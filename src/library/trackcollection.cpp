@@ -21,9 +21,9 @@ TrackCollection::TrackCollection(
         QObject* parent,
         const UserSettingsPointer& pConfig)
         : QObject(parent),
+          m_smartCrateUpdater(this),
           m_analysisDao(pConfig),
-          m_trackDao(m_cueDao, m_playlistDao,
-                     m_analysisDao, m_libraryHashDao, pConfig) {
+          m_trackDao(m_cueDao, m_playlistDao, m_analysisDao, m_libraryHashDao, pConfig) {
     // Forward signals from TrackDAO
     connect(&m_trackDao,
             &TrackDAO::trackDirty,
@@ -50,6 +50,39 @@ TrackCollection::TrackCollection(
             this,
             &TrackCollection::multipleTracksChanged,
             /*signal-to-signal*/ Qt::DirectConnection);
+
+    connect(&m_trackDao,
+            &TrackDAO::tracksAdded,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotTracksChanged);
+    connect(&m_trackDao,
+            &TrackDAO::tracksChanged,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotTracksChanged);
+    connect(&m_trackDao,
+            &TrackDAO::tracksRemoved,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotTracksChanged);
+    connect(&m_trackDao,
+            &TrackDAO::trackDirty,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotTrackDirty);
+    connect(&m_trackDao,
+            &TrackDAO::trackClean,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotTrackClean);
+    connect(&m_trackDao,
+            &TrackDAO::forceModelUpdate,
+            &m_smartCrateUpdater,
+            &SmartCrateUpdater::slotAllTracksChanged);
+    connect(this,
+            &TrackCollection::scanTrackAdded,
+            &m_smartCrateUpdater,
+            [this](const TrackPointer& pTrack) {
+                if (pTrack && pTrack->getId().isValid()) {
+                    m_smartCrateUpdater.slotTracksChanged({pTrack->getId()});
+                }
+            });
 }
 
 TrackCollection::~TrackCollection() {
@@ -66,6 +99,7 @@ void TrackCollection::repairDatabase(const QSqlDatabase& database) {
     kLogger.info() << "Repairing database";
     m_trackSetFolders.repairDatabase(database);
     m_crates.repairDatabase(database);
+    m_smartCrates.repairDatabase(database);
     m_directoryDao.repairDatabase(database);
 }
 
@@ -83,16 +117,20 @@ void TrackCollection::connectDatabase(const QSqlDatabase& database) {
     m_libraryHashDao.initialize(database);
     m_crates.connectDatabase(database);
     m_trackSetFolders.connectDatabase(database);
+    m_smartCrates.connectDatabase(database);
+    m_smartCrateUpdater.start();
 }
 
 void TrackCollection::disconnectDatabase() {
     DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
 
     kLogger.info() << "Disconnecting database";
+    m_smartCrateUpdater.stop();
     m_database = QSqlDatabase();
     m_trackDao.finish();
     m_crates.disconnectDatabase();
     m_trackSetFolders.disconnectDatabase();
+    m_smartCrates.disconnectDatabase();
 }
 
 void TrackCollection::connectTrackSource(QSharedPointer<BaseTrackCache> pTrackSource) {
@@ -524,7 +562,8 @@ bool TrackCollection::deleteCrate(
     VERIFY_OR_DEBUG_ASSERT(transaction) {
         return false;
     }
-    VERIFY_OR_DEBUG_ASSERT(m_crates.onDeletingCrate(crateId)) {
+    VERIFY_OR_DEBUG_ASSERT(m_crates.onDeletingCrate(crateId) &&
+            m_smartCrates.deleteRules(crateId)) {
         return false;
     }
     VERIFY_OR_DEBUG_ASSERT(transaction.commit()) {
@@ -541,6 +580,11 @@ bool TrackCollection::addCrateTracks(
         CrateId crateId,
         const QList<TrackId>& trackIds) {
     DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+
+    if (m_smartCrates.isSmartCrate(crateId)) {
+        kLogger.warning() << "The tracks of a smart crate can't be edited";
+        return false;
+    }
 
     // Transactional
     SqlTransaction transaction(m_database);
@@ -565,6 +609,11 @@ bool TrackCollection::removeCrateTracks(
         const QList<TrackId>& trackIds) {
     DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
 
+    if (m_smartCrates.isSmartCrate(crateId)) {
+        kLogger.warning() << "The tracks of a smart crate can't be edited";
+        return false;
+    }
+
     // Transactional
     SqlTransaction transaction(m_database);
     VERIFY_OR_DEBUG_ASSERT(transaction) {
@@ -580,6 +629,36 @@ bool TrackCollection::removeCrateTracks(
     // Emit signals
     emit crateTracksChanged(crateId, QList<TrackId>(), trackIds);
 
+    return true;
+}
+
+bool TrackCollection::setSmartCrateRules(
+        CrateId crateId, const SmartCrateRules& rules) {
+    DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+
+    if (!m_smartCrates.writeRules(crateId, rules)) {
+        return false;
+    }
+    m_smartCrateUpdater.updateCrate(crateId);
+    emit crateUpdated(crateId);
+    return true;
+}
+
+bool TrackCollection::updateSmartCrateTracks(CrateId crateId,
+        const QList<TrackId>& addedTrackIds,
+        const QList<TrackId>& removedTrackIds) {
+    DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
+
+    SqlTransaction transaction(m_database);
+    if (!transaction ||
+            !m_crates.onRemovingCrateTracks(crateId, removedTrackIds) ||
+            !m_crates.onAddingCrateTracks(crateId, addedTrackIds) ||
+            !transaction.commit()) {
+        kLogger.warning() << "Failed to update the tracks of smart crate" << crateId;
+        return false;
+    }
+
+    emit crateTracksChanged(crateId, addedTrackIds, removedTrackIds);
     return true;
 }
 

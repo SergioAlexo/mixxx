@@ -66,7 +66,6 @@ TrackModel::Capabilities TrackSetFolderTableModel::getCapabilities() const {
             Capability::LoadToSampler |
             Capability::LoadToPreviewDeck |
             Capability::ResetPlayed |
-            Capability::Hide |
             Capability::RemoveFromDisk |
             Capability::Analyze |
             Capability::Properties |

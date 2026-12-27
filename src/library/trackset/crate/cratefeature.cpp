@@ -18,8 +18,10 @@
 #include "library/trackcollectionmanager.h"
 #include "library/trackset/crate/cratefeaturehelper.h"
 #include "library/trackset/crate/cratesummary.h"
+#include "library/trackset/smartcrate/dlgsmartcrate.h"
 #include "library/treeitem.h"
 #include "moc_cratefeature.cpp"
+#include "preferences/colorpalettesettings.h"
 #include "sources/soundsourceproxy.h"
 #include "track/track.h"
 #include "util/defs.h"
@@ -51,6 +53,7 @@ CrateFeature::CrateFeature(Library* pLibrary,
         UserSettingsPointer pConfig)
         : BaseTrackSetFeature(pLibrary, pConfig, "CRATEHOME", QStringLiteral("crates")),
           m_lockedCrateIcon(":/images/library/ic_library_locked_tracklist.svg"),
+          m_smartCrateIcon(":/images/library/ic_library_smart_crate.svg"),
           m_pTrackCollection(pLibrary->trackCollectionManager()->internalCollection()),
           m_crateTableModel(this, pLibrary->trackCollectionManager()),
           m_folderHelper(nullptr, pLibrary, m_pSidebarModel, TrackSetType::Crate) {
@@ -70,6 +73,17 @@ void CrateFeature::initActions() {
             &QAction::triggered,
             this,
             &CrateFeature::slotCreateCrateInFolder);
+
+    m_pCreateSmartCrateAction = make_parented<QAction>(tr("Create New Smart Crate"), this);
+    connect(m_pCreateSmartCrateAction.get(),
+            &QAction::triggered,
+            this,
+            &CrateFeature::slotCreateSmartCrate);
+    m_pEditSmartCrateAction = make_parented<QAction>(tr("Edit Smart Crate"), this);
+    connect(m_pEditSmartCrateAction.get(),
+            &QAction::triggered,
+            this,
+            &CrateFeature::slotEditSmartCrate);
 
     m_pCreateFolderAction = make_parented<QAction>(tr("Create New Folder"), this);
     connect(m_pCreateFolderAction.get(), &QAction::triggered, this, [this] {
@@ -256,6 +270,12 @@ QString CrateFeature::formatRootViewHtml() const {
     html.append(
             QStringLiteral("<a style=\"color:#0496FF;\" href=\"create\">%1</a>")
                     .arg(createCrateLink));
+    html.append(QStringLiteral("<p>%1</p>").arg(tr(
+            "Smart crates collect all tracks that match your rules and are "
+            "updated automatically.")));
+    html.append(
+            QStringLiteral("<a style=\"color:#0496FF;\" href=\"createsmart\">%1</a>")
+                    .arg(tr("Create New Smart Crate")));
     return html;
 }
 
@@ -278,7 +298,13 @@ void CrateFeature::updateTreeItemForCrateSummary(
     }
     // Update mutable properties
     pTreeItem->setLabel(formatLabel(crateSummary));
-    pTreeItem->setIcon(crateSummary.isLocked() ? m_lockedCrateIcon : QIcon());
+    if (crateSummary.isLocked()) {
+        pTreeItem->setIcon(m_lockedCrateIcon);
+    } else if (m_pTrackCollection->smartCrates().isSmartCrate(crateSummary.getId())) {
+        pTreeItem->setIcon(m_smartCrateIcon);
+    } else {
+        pTreeItem->setIcon(QIcon());
+    }
 }
 
 bool CrateFeature::dropAccept(const QList<QUrl>& urls, QObject* pSource) {
@@ -330,7 +356,8 @@ bool CrateFeature::dragMoveAcceptChild(const QModelIndex& index, const QList<QUr
     }
     Crate crate;
     if (!m_pTrackCollection->crates().readCrateById(crateId, &crate) ||
-            crate.isLocked()) {
+            crate.isLocked() ||
+            m_pTrackCollection->smartCrates().isSmartCrate(crateId)) {
         return false;
     }
     return DragAndDropHelper::urlsContainSupportedTrackFiles(urls, true);
@@ -384,6 +411,7 @@ void CrateFeature::activateChild(const QModelIndex& index) {
     m_lastRightClickedIndex = QModelIndex();
     m_prevSiblingCrate = CrateId();
     emit saveModelState();
+    m_pTrackCollection->smartCrateUpdater().updateCrate(crateId);
     m_crateTableModel.selectCrate(crateId);
     emit showTrackModel(&m_crateTableModel);
     emit enableCoverArtDisplay(true);
@@ -407,6 +435,7 @@ bool CrateFeature::activateCrate(CrateId crateId) {
     m_lastRightClickedIndex = QModelIndex();
     m_prevSiblingCrate = CrateId();
     emit saveModelState();
+    m_pTrackCollection->smartCrateUpdater().updateCrate(crateId);
     m_crateTableModel.selectCrate(crateId);
     emit showTrackModel(&m_crateTableModel);
     emit enableCoverArtDisplay(true);
@@ -437,6 +466,7 @@ void CrateFeature::onRightClick(const QPoint& globalPos) {
     m_lastRightClickedIndex = QModelIndex();
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreateCrateAction.get());
+    menu.addAction(m_pCreateSmartCrateAction.get());
     menu.addAction(m_pCreateFolderAction.get());
     menu.addSeparator();
     menu.addAction(m_pCreateImportPlaylistAction.get());
@@ -454,6 +484,7 @@ void CrateFeature::onRightClickChild(
     if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
         QMenu menu(m_pSidebarWidget);
         menu.addAction(m_pCreateCrateAction.get());
+        menu.addAction(m_pCreateSmartCrateAction.get());
         menu.addAction(m_pCreateFolderAction.get());
         menu.addSeparator();
         menu.addAction(m_pRenameFolderAction.get());
@@ -479,7 +510,9 @@ void CrateFeature::onRightClickChild(
 
     m_pDeleteCrateAction->setEnabled(!crate.isLocked());
     m_pRenameCrateAction->setEnabled(!crate.isLocked());
-    m_pImportPlaylistAction->setEnabled(!crate.isLocked());
+    const bool isSmartCrate = m_pTrackCollection->smartCrates().isSmartCrate(crateId);
+    m_pEditSmartCrateAction->setEnabled(!crate.isLocked());
+    m_pImportPlaylistAction->setEnabled(!crate.isLocked() && !isSmartCrate);
 
     m_pAutoDjTrackSourceAction->setChecked(crate.isAutoDjSource());
 
@@ -487,8 +520,12 @@ void CrateFeature::onRightClickChild(
 
     QMenu menu(m_pSidebarWidget);
     menu.addAction(m_pCreateCrateAction.get());
+    menu.addAction(m_pCreateSmartCrateAction.get());
     menu.addAction(m_pCreateFolderAction.get());
     menu.addSeparator();
+    if (isSmartCrate) {
+        menu.addAction(m_pEditSmartCrateAction.get());
+    }
     menu.addAction(m_pRenameCrateAction.get());
     menu.addAction(m_pDuplicateCrateAction.get());
     menu.addAction(m_pDeleteCrateAction.get());
@@ -522,6 +559,84 @@ void CrateFeature::slotCreateCrateInFolder() {
     if (crateId.isValid()) {
         // expand Crates and scroll to new crate
         m_pSidebarWidget->selectChildIndex(indexFromCrateId(crateId), false);
+    }
+}
+
+bool CrateFeature::execSmartCrateDialog(Crate* pCrate, SmartCrateRules* pRules) {
+    DlgSmartCrate dialog(
+            pCrate->getName(),
+            *pRules,
+            ColorPaletteSettings(m_pConfig).getTrackColorPalette(),
+            [this, pCrate](const QString& name) {
+                Crate existingCrate;
+                if (m_pTrackCollection->crates().readCrateByName(
+                            name, pCrate->getFolderId(), &existingCrate) &&
+                        existingCrate.getId() != pCrate->getId()) {
+                    return tr("A crate by that name already exists.");
+                }
+                return QString();
+            },
+            [this](const SmartCrateRules& rules) {
+                const auto trackIds = m_pTrackCollection->smartCrates().selectTracks(rules);
+                return trackIds ? static_cast<int>(trackIds->size()) : 0;
+            });
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    pCrate->setName(dialog.name());
+    *pRules = dialog.rules();
+    return true;
+}
+
+void CrateFeature::slotCreateSmartCrate() {
+    Crate crate;
+    crate.setFolderId(m_folderHelper.destinationFromIndex(m_lastRightClickedIndex));
+    const QString baseName = tr("New Smart Crate");
+    QString name = baseName;
+    for (int i = 2; m_pTrackCollection->crates().readCrateByName(name, crate.getFolderId());
+            ++i) {
+        name = QStringLiteral("%1 %2").arg(baseName, QString::number(i));
+    }
+    crate.setName(name);
+    SmartCrateRules rules;
+    if (!execSmartCrateDialog(&crate, &rules)) {
+        return;
+    }
+    CrateId crateId;
+    if (!m_pTrackCollection->insertCrate(crate, &crateId)) {
+        return;
+    }
+    if (!m_pTrackCollection->setSmartCrateRules(crateId, rules)) {
+        m_pTrackCollection->deleteCrate(crateId);
+        QMessageBox::warning(nullptr,
+                tr("Creating Crate Failed"),
+                tr("The rules of the smart crate could not be saved."));
+        return;
+    }
+    if (m_pSidebarWidget) {
+        m_pSidebarWidget->selectChildIndex(indexFromCrateId(crateId), false);
+    }
+}
+
+void CrateFeature::slotEditSmartCrate() {
+    Crate crate;
+    if (!readLastRightClickedCrate(&crate) || crate.isLocked()) {
+        return;
+    }
+    const auto oldRules = m_pTrackCollection->smartCrates().rules(crate.getId());
+    SmartCrateRules rules = oldRules.value_or(SmartCrateRules());
+    const QString oldName = crate.getName();
+    if (!execSmartCrateDialog(&crate, &rules)) {
+        return;
+    }
+    if (crate.getName() != oldName) {
+        m_pTrackCollection->updateCrate(crate);
+    }
+    if (rules != oldRules &&
+            !m_pTrackCollection->setSmartCrateRules(crate.getId(), rules)) {
+        QMessageBox::warning(nullptr,
+                tr("Smart Crate"),
+                tr("The rules of the smart crate could not be saved."));
     }
 }
 
@@ -792,7 +907,7 @@ void CrateFeature::slotImportPlaylistFile(const QString& playlistFile, CrateId c
     if (!m_pTrackCollection->crates().readCrateById(crateId, &crate)) {
         return;
     }
-    if (crate.isLocked()) {
+    if (crate.isLocked() || m_pTrackCollection->smartCrates().isSmartCrate(crateId)) {
         return;
     }
     // The user has picked a new directory via a file dialog. This means the
@@ -1039,6 +1154,10 @@ void CrateFeature::slotCrateContentChanged(CrateId crateId) {
     QSet<CrateId> updatedCrateIds;
     updatedCrateIds.insert(crateId);
     updateChildModel(updatedCrateIds);
+    if (crateId == m_crateTableModel.selectedCrate() &&
+            m_pTrackCollection->smartCrates().isSmartCrate(crateId)) {
+        m_crateTableModel.select();
+    }
 }
 
 void CrateFeature::slotUpdateCrateLabels(const QSet<CrateId>& updatedCrateIds) {
@@ -1048,6 +1167,9 @@ void CrateFeature::slotUpdateCrateLabels(const QSet<CrateId>& updatedCrateIds) {
 void CrateFeature::htmlLinkClicked(const QUrl& link) {
     if (QString(link.path()) == "create") {
         slotCreateCrate();
+    } else if (link.path() == QStringLiteral("createsmart")) {
+        m_lastRightClickedIndex = QModelIndex();
+        slotCreateSmartCrate();
     } else {
         qDebug() << "Unknown crate link clicked" << link;
     }

@@ -18,6 +18,7 @@
 #include "library/sidebarmodel.h"
 #include "library/trackcollectionmanager.h"
 #include "library/trackset/crate/crate.h"
+#include "library/trackset/smartcrate/smartcraterules.h"
 #include "library/trackset/tracksetfolderstorage.h"
 #include "library/trackset/tracksetfoldertablemodel.h"
 #include "mixer/playerinfo.h"
@@ -499,6 +500,58 @@ TEST_F(TrackSetFolderSidebarTest, FolderShowsNestedTracksOnce) {
     ASSERT_EQ(Result::Ok,
             folders.moveFolder(TrackSetType::Playlist, inner, TrackSetFolderId()));
     EXPECT_EQ(1, pTrackModel->rowCount());
+}
+
+TEST_F(TrackSetFolderSidebarTest, SmartCrates) {
+    const TrackId trackId = m_pTrackCollectionManager
+                                    ->getOrAddTrack(TrackRef::fromFilePath(
+                                            getTestDir().filePath(kTrackLocation1)))
+                                    ->getId();
+    const auto pTrack = m_pTrackCollectionManager->getTrackById(trackId);
+    ASSERT_TRUE(pTrack);
+    TrackSetFolderId folderId;
+    ASSERT_EQ(Result::Ok,
+            collection().trackSetFolders().createFolder(
+                    TrackSetType::Crate, TrackSetFolderId(), "folder", &folderId));
+    Crate crate;
+    crate.setName("smart");
+    crate.setFolderId(folderId);
+    CrateId crateId;
+    ASSERT_TRUE(collection().insertCrate(crate, &crateId));
+    const SmartCrateRules rules = {SmartCrateRules::Match::All,
+            {{SmartCrateRule::Field::Rating, SmartCrateRule::Operator::GreaterOrEqual, "4"}}};
+    ASSERT_TRUE(collection().setSmartCrateRules(crateId, rules));
+    const QStringList path = {"Crates", "folder", "smart"};
+    ASSERT_TRUE(find(path).isValid());
+
+    QAbstractItemModel* pTrackModel = nullptr;
+    QObject::connect(m_pLibrary.get(),
+            &Library::showTrackModel,
+            m_pLibrary.get(),
+            [&](QAbstractItemModel* pModel) { pTrackModel = pModel; });
+    m_pSidebar->setCurrentIndex(find(path));
+    model()->clicked(find(path));
+    ASSERT_NE(nullptr, pTrackModel);
+    EXPECT_EQ(0, pTrackModel->rowCount());
+
+    // The table and label are updated after changing the rating
+    pTrack->setRating(5);
+    collection().smartCrateUpdater().slotUpdate();
+    EXPECT_EQ(1, pTrackModel->rowCount());
+    EXPECT_TRUE(find(path).data().toString().startsWith("smart (1)"));
+
+    // Tracks can't be dropped, but the crate can be moved
+    EXPECT_FALSE(model()->dragMoveAccept(find(path),
+            {QUrl::fromLocalFile(getTestDir().filePath(kTrackLocation2))}));
+    EXPECT_TRUE(drag(path, {"Crates"}));
+    EXPECT_TRUE(find({"Crates", "smart"}).isValid());
+    EXPECT_TRUE(collection().smartCrates().isSmartCrate(crateId));
+
+    // Pressing the delete key must neither remove nor hide tracks
+    auto* pModel = dynamic_cast<TrackModel*>(pTrackModel);
+    ASSERT_NE(nullptr, pModel);
+    EXPECT_TRUE(pModel->isLocked());
+    EXPECT_TRUE(pModel->hasCapabilities(TrackModel::Capability::RemoveCrate));
 }
 
 } // namespace

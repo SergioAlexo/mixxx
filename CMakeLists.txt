@@ -1585,6 +1585,10 @@ add_library(
   src/library/trackset/crate/cratetablemodel.cpp
   src/library/trackset/playlistfeature.cpp
   src/library/trackset/setlogfeature.cpp
+  src/library/trackset/smartcrate/dlgsmartcrate.cpp
+  src/library/trackset/smartcrate/smartcraterules.cpp
+  src/library/trackset/smartcrate/smartcratestorage.cpp
+  src/library/trackset/smartcrate/smartcrateupdater.cpp
   src/library/trackset/tracksetfolderhelper.cpp
   src/library/trackset/tracksetfolderstorage.cpp
   src/library/trackset/tracksetfoldertablemodel.cpp
@@ -3168,6 +3172,7 @@ if(BUILD_TESTING)
     src/test/seratotagstest.cpp
     src/test/signalpathtest.cpp
     src/test/skincontext_test.cpp
+    src/test/smartcrate_test.cpp
     src/test/softtakeover_test.cpp
     src/test/soundproxy_test.cpp
     src/test/soundsourceproviderregistrytest.cpp

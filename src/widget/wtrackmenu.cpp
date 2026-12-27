@@ -1676,7 +1676,12 @@ void WTrackMenu::slotPopulateCrateMenu() {
                         folderPaths.fullName(crate.getFolderId(), crate.getName())),
                 m_pCrateMenu);
         pCheckBox->setProperty(kCrateIdProp, QVariant::fromValue(crate.getId()));
-        pCheckBox->setEnabled(!crate.isLocked());
+        const bool editable = !crate.isLocked() &&
+                !m_pLibrary->trackCollectionManager()
+                         ->internalCollection()
+                         ->smartCrates()
+                         .isSmartCrate(crate.getId());
+        pCheckBox->setEnabled(editable);
         // Strangely, the normal styling of QActions does not automatically
         // apply to QWidgetActions. The :selected pseudo-state unfortunately
         // does not work with QWidgetAction. :hover works for selecting items
@@ -1691,7 +1696,7 @@ void WTrackMenu::slotPopulateCrateMenu() {
         //                    pCheckBox->palette().text().color().name()) + "\n" +
         //            QString("QCheckBox:hover {background-color: %1;}").arg(
         //                    pCheckBox->palette().highlight().color().name()));
-        pAction->setEnabled(!crate.isLocked());
+        pAction->setEnabled(editable);
         pAction->setDefaultWidget(pCheckBox.get());
 
         if (crate.getTrackCount() == 0) {

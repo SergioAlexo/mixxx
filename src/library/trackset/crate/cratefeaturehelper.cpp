@@ -136,6 +136,11 @@ CrateId CrateFeatureHelper::duplicateCrate(const Crate& oldCrate) {
         DEBUG_ASSERT(newCrateId.isValid());
         newCrate.setId(newCrateId);
         qDebug() << "Created new crate" << newCrate;
+        const auto smartRules = m_pTrackCollection->smartCrates().rules(oldCrate.getId());
+        if (smartRules) {
+            m_pTrackCollection->setSmartCrateRules(newCrateId, *smartRules);
+            return newCrateId;
+        }
         QList<TrackId> trackIds;
         trackIds.reserve(
                 m_pTrackCollection->crates().countCrateTracks(oldCrate.getId()));

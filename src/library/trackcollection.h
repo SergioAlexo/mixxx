@@ -13,6 +13,8 @@
 #include "library/dao/playlistdao.h"
 #include "library/dao/trackdao.h"
 #include "library/trackset/crate/cratestorage.h"
+#include "library/trackset/smartcrate/smartcratestorage.h"
+#include "library/trackset/smartcrate/smartcrateupdater.h"
 #include "library/trackset/tracksetfolderstorage.h"
 #include "preferences/usersettings.h"
 #include "util/thread_affinity.h"
@@ -53,6 +55,17 @@ class TrackCollection : public QObject,
         DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
         return m_crates;
     }
+
+    const SmartCrateStorage& smartCrates() const {
+        return m_smartCrates;
+    }
+    SmartCrateUpdater& smartCrateUpdater() {
+        return m_smartCrateUpdater;
+    }
+    bool setSmartCrateRules(CrateId crateId, const SmartCrateRules& rules);
+    bool updateSmartCrateTracks(CrateId crateId,
+            const QList<TrackId>& addedTrackIds,
+            const QList<TrackId>& removedTrackIds);
 
     TrackSetFolderStorage& trackSetFolders() {
         DEBUG_ASSERT_QOBJECT_THREAD_AFFINITY(this);
@@ -183,6 +196,8 @@ class TrackCollection : public QObject,
     PlaylistDAO m_playlistDao;
     CrateStorage m_crates;
     TrackSetFolderStorage m_trackSetFolders;
+    SmartCrateStorage m_smartCrates;
+    SmartCrateUpdater m_smartCrateUpdater;
     CueDAO m_cueDao;
     DirectoryDAO m_directoryDao;
     AnalysisDao m_analysisDao;
