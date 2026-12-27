@@ -113,6 +113,9 @@ void PlaylistFeature::onRightClick(const QPoint& globalPos) {
 
 void PlaylistFeature::onRightClickChild(
         const QPoint& globalPos, const QModelIndex& index) {
+    if (m_folderHelper.execSelectionMenu(globalPos, index)) {
+        return;
+    }
     //Save the model index so we can get it in the action slots...
     m_lastRightClickedIndex = index;
     if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
@@ -536,11 +539,12 @@ void PlaylistFeature::slotPlaylistTableChanged(int playlistId) {
 
 void PlaylistFeature::slotFoldersChanged(TrackSetType type) {
     if (type == TrackSetType::Playlist) {
-        rebuildChildModel(kInvalidPlaylistId);
+        // Don't open the folder that the selected playlist has been moved to
+        rebuildChildModel(kInvalidPlaylistId, false);
     }
 }
 
-void PlaylistFeature::rebuildChildModel(int deletedPlaylistId) {
+void PlaylistFeature::rebuildChildModel(int deletedPlaylistId, bool scrollToSelection) {
     // Store current selection
     const bool childSelected = isChildIndexSelectedInSidebar(m_lastClickedIndex);
     int selectedPlaylistId = kInvalidPlaylistId;
@@ -563,7 +567,7 @@ void PlaylistFeature::rebuildChildModel(int deletedPlaylistId) {
         newIndex = m_folderHelper.indexFromFolderId(selectedFolderId);
     }
     if (childSelected) {
-        selectAndActivate(newIndex);
+        selectAndActivate(newIndex, scrollToSelection);
     }
 }
 

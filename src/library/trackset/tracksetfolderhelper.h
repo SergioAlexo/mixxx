@@ -19,6 +19,7 @@
 
 class Library;
 class QMenu;
+class QPoint;
 class TreeItem;
 class TreeItemModel;
 class WLibrarySidebar;
@@ -65,8 +66,12 @@ class TrackSetFolderHelper : public QObject {
     bool moveLater(const QList<QUrl>& urls, TrackSetFolderId destinationId);
     void move(const QList<QUrl>& urls, TrackSetFolderId destinationId);
     void addMoveMenu(QMenu* pMenu, const QModelIndex& index);
+    /// Shows a menu for all selected items if the right-clicked item is one of
+    /// multiple selected items. Returns false otherwise.
+    bool execSelectionMenu(const QPoint& globalPos, const QModelIndex& index);
 
-    void createFolder(TrackSetFolderId parentId);
+    /// Returns an invalid id if no folder has been created
+    TrackSetFolderId createFolder(TrackSetFolderId parentId, bool scrollTo = true);
     void renameFolder(TrackSetFolderId folderId);
     void deleteFolder(TrackSetFolderId folderId);
 
@@ -81,6 +86,7 @@ class TrackSetFolderHelper : public QObject {
     int idFromUrl(const QUrl& url, const QString& kind) const;
     TrackSetFolderStorage::Result moveUrl(const QUrl& url, TrackSetFolderId destinationId);
     void showNameConflict(const QString& title);
+    void addMoveActions(QMenu* pMenu, const QModelIndex& index, const QList<QUrl>& urls);
 
     Library* const m_pLibrary;
     TreeItemModel* const m_pSidebarModel;

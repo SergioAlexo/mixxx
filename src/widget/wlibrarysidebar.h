@@ -2,7 +2,9 @@
 
 #include <QBasicTimer>
 #include <QModelIndex>
+#include <QPersistentModelIndex>
 #include <QTreeView>
+#include <QUrl>
 
 #include "library/library_decl.h"
 #include "widget/wbasewidget.h"
@@ -22,6 +24,9 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     void dropEvent(QDropEvent* pEvent) override;
     void keyPressEvent(QKeyEvent* pEvent) override;
     void mousePressEvent(QMouseEvent* pEvent) override;
+    void mouseMoveEvent(QMouseEvent* pEvent) override;
+    void mouseReleaseEvent(QMouseEvent* pEvent) override;
+    void mouseDoubleClickEvent(QMouseEvent* pEvent) override;
     void focusInEvent(QFocusEvent* pEvent) override;
     void timerEvent(QTimerEvent* pEvent) override;
     void toggleSelectedItem();
@@ -31,6 +36,11 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     void setChildIndexExpanded(const QModelIndex& index, bool expand);
     bool isChildIndexExpanded(const QModelIndex& index);
     bool isFeatureRootIndexSelected(LibraryFeature* pFeature);
+    bool isIndexInMultiSelection(const QModelIndex& index);
+    /// The selected folders, playlists and crates, see SidebarModel::movableUrls()
+    QList<QUrl> selectedUrls() const;
+    int scrollPosition() const;
+    void restoreScrollPosition(int position);
 
   public slots:
     void selectIndex(const QModelIndex& index, bool scrollToIndex = true);
@@ -51,6 +61,11 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
   private:
     void focusSelectedIndex();
     QModelIndex selectedIndex();
+    bool hasMultiSelection() const;
+    /// Shift selects a range, Ctrl (macOS: Cmd) toggles a single item. Neither
+    /// of them activates the clicked item.
+    bool handleMultiSelectionClick(QMouseEvent* pEvent);
+    void selectRange(const QModelIndex& from, const QModelIndex& to);
 
     void toggleDragHoverPropertyAndUpdateStyle(bool enabled);
     void resetHoverIndexAndDragMoveResult();
@@ -60,4 +75,6 @@ class WLibrarySidebar : public QTreeView, public WBaseWidget {
     QModelIndex m_hoverIndex;
     bool m_lastDragMoveAccepted;
     bool m_draggingSidebarItem;
+    bool m_multiSelectionClick;
+    QPersistentModelIndex m_selectionAnchor;
 };

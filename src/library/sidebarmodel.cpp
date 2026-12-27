@@ -462,17 +462,31 @@ Qt::ItemFlags SidebarModel::flags(const QModelIndex& index) const {
     return itemFlags;
 }
 
-QMimeData* SidebarModel::mimeData(const QModelIndexList& indexes) const {
+QList<QUrl> SidebarModel::movableUrls(const QModelIndexList& indexes) const {
     QList<QUrl> urls;
     for (const QModelIndex& index : indexes) {
         if (!index.isValid() || index.internalPointer() == this) {
             continue;
         }
         const auto* pTreeItem = static_cast<TreeItem*>(index.internalPointer());
-        if (pTreeItem && !pTreeItem->getUrl().isEmpty()) {
+        if (!pTreeItem || pTreeItem->getUrl().isEmpty()) {
+            continue;
+        }
+        bool parentIncluded = false;
+        for (QModelIndex parentIndex = index.parent();
+                parentIndex.isValid() && !parentIncluded;
+                parentIndex = parentIndex.parent()) {
+            parentIncluded = indexes.contains(parentIndex);
+        }
+        if (!parentIncluded) {
             urls.append(pTreeItem->getUrl());
         }
     }
+    return urls;
+}
+
+QMimeData* SidebarModel::mimeData(const QModelIndexList& indexes) const {
+    const QList<QUrl> urls = movableUrls(indexes);
     if (urls.isEmpty()) {
         return nullptr;
     }

@@ -32,13 +32,13 @@ LibraryFeature::LibraryFeature(
     }
 }
 
-void LibraryFeature::selectAndActivate(const QModelIndex& index) {
+void LibraryFeature::selectAndActivate(const QModelIndex& index, bool scrollTo) {
     if (index.isValid()) {
-        emit featureSelect(this, index);
+        emit featureSelect(this, index, scrollTo);
         activateChild(index);
     } else {
         // calling featureSelect with invalid index will select the root item
-        emit featureSelect(this, QModelIndex());
+        emit featureSelect(this, QModelIndex(), scrollTo);
         activate();
     }
 }

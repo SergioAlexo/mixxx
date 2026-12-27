@@ -239,7 +239,8 @@ void CrateFeature::connectTrackCollection() {
 
 void CrateFeature::slotFoldersChanged(TrackSetType type) {
     if (type == TrackSetType::Crate) {
-        rebuildChildModelAndRestoreSelection();
+        // Don't open the folder that the selected crate has been moved to
+        rebuildChildModelAndRestoreSelection(false);
     }
 }
 
@@ -417,7 +418,7 @@ void CrateFeature::activateChild(const QModelIndex& index) {
     emit enableCoverArtDisplay(true);
 }
 
-bool CrateFeature::activateCrate(CrateId crateId) {
+bool CrateFeature::activateCrate(CrateId crateId, bool scrollTo) {
     qDebug() << "CrateFeature::activateCrate()" << crateId;
     VERIFY_OR_DEBUG_ASSERT(crateId.isValid()) {
         return false;
@@ -440,7 +441,7 @@ bool CrateFeature::activateCrate(CrateId crateId) {
     emit showTrackModel(&m_crateTableModel);
     emit enableCoverArtDisplay(true);
     // Update selection
-    emit featureSelect(this, m_lastClickedIndex);
+    emit featureSelect(this, m_lastClickedIndex, scrollTo);
     return true;
 }
 
@@ -479,6 +480,9 @@ void CrateFeature::onRightClick(const QPoint& globalPos) {
 
 void CrateFeature::onRightClickChild(
         const QPoint& globalPos, const QModelIndex& index) {
+    if (m_folderHelper.execSelectionMenu(globalPos, index)) {
+        return;
+    }
     //Save the model index so we can get it in the action slots...
     m_lastRightClickedIndex = index;
     if (TrackSetFolderHelper::folderIdFromIndex(index).isValid()) {
@@ -1124,7 +1128,7 @@ void CrateFeature::slotCrateTableChanged(CrateId) {
     rebuildChildModelAndRestoreSelection();
 }
 
-void CrateFeature::rebuildChildModelAndRestoreSelection() {
+void CrateFeature::rebuildChildModelAndRestoreSelection(bool scrollToSelection) {
     if (!isChildIndexSelectedInSidebar(m_lastClickedIndex)) {
         // No valid selection to restore
         rebuildChildModel();
@@ -1138,16 +1142,16 @@ void CrateFeature::rebuildChildModelAndRestoreSelection() {
     if (!folderSelected) {
         // If the previously selected crate was loaded to the tracks table and
         // selected in the sidebar try to activate that or a sibling
-        if (activateCrate(m_crateTableModel.selectedCrate())) {
+        if (activateCrate(m_crateTableModel.selectedCrate(), scrollToSelection)) {
             return;
         }
         // probably last clicked crate was deleted, try to
         // select the stored sibling
-        if (m_prevSiblingCrate.isValid() && activateCrate(m_prevSiblingCrate)) {
+        if (m_prevSiblingCrate.isValid() && activateCrate(m_prevSiblingCrate, scrollToSelection)) {
             return;
         }
     }
-    selectAndActivate(m_folderHelper.indexFromFolderId(parentFolderId));
+    selectAndActivate(m_folderHelper.indexFromFolderId(parentFolderId), scrollToSelection);
 }
 
 void CrateFeature::slotCrateContentChanged(CrateId crateId) {
